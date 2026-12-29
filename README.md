@@ -1,0 +1,66 @@
+# 2612-sgi-cube-webgpu
+
+**English** · [繁體中文](README.zh-TW.md)
+
+An interactive, zero-build **Three.js + WebGPU (TSL)** recreation of **Scott Kim's 1982 18-segment single-stroke 3D cube** — the geometric sculpture and optical illusion famous from the golden era of 3D graphics workstations (1982–1999).
+
+---
+
+## Why This Geometry Works
+
+At first glance, the classic emblem looks like a flat 2D optical illusion — a stylized six-petal hexagonal flower fused with a Necker cube. In fact, Scott Kim designed a **valid, non-self-intersecting 3D space curve**:
+
+1. **A Single Closed 18-Segment Loop:** The centerline traces 3 orthogonal segments (a U-turn motif) on each of the cube's 6 faces ($6 \times 3 = 18$ straight segments connected by eighteen $90^\circ$ quarter-torus elbows) and closes back onto itself without knots or intersections.
+2. **$D_{3d}$ ($S_6$) Rotoinversion Symmetry & Zero Holonomy:** Two opposite corners of the bounding cube, $(-B, -B, -B)$ and $(+B, +B, +B)$, are left untouched and define the threefold optical axis $\langle 1, 1, 1 \rangle$. Parallel-transporting a Bishop frame around all 18 orthogonal $90^\circ$ turns yields **exact $0^\circ$ holonomy twist**, allowing both round pipes and cube-aligned chamfered square beams to close seamlessly.
+3. **Exact Clearance Theorem:** With outer centerline half-extent $B$ and inner inset coordinate $A$ (classic ratio $B : A : r = 6 : 4 : 1$), the minimum distance between non-adjacent centerlines in **both** 3D space and orthographic projection along $\langle 1, 1, 1 \rangle$ is:
+   $$d_{\min} = (B - A)\sqrt{2}$$
+   For $B = 6, A = 4, r = 1$, $d_{\min} = 2\sqrt{2} \approx 2.828 > 2r = 2.0$, leaving a crisp negative-space channel of $2\sqrt{2} - 2 \approx 0.828$ that outlines the hexagonal flower petals.
+
+---
+
+## Features
+
+- **WebGPU + TSL (`Three.js Shading Language`)**: Built on `THREE.WebGPURenderer` (`three@0.188.0`) with automatic graceful fallback to WebGL 2 when WebGPU is unavailable.
+- **Dolly-Zoom Isometric Illusion Snap (`I`)**: Smoothly collapses perspective foreshortening (`38° → Orthographic`) while slerping the cube upright onto the $\langle 1, 1, 1 \rangle$ diagonal so the tumbling 3D pipe locks into the flat hexagonal flower right before your eyes.
+- **Single-Stroke Path Growth (`Space`)**: Animates or scrubs the continuous pipe from segment `1 / 18` to `18 / 18` to reveal how one unbroken path traverses all six cube faces.
+- **4 TSL Node Materials (`1`–`4`)**:
+  1. **Indigo² Alloy** — Iridescent violet-teal anodized metallic shader with a traveling single-stroke TSL light pulse.
+  2. **1993 Mirror Chrome** — Pure mirror environment reflection paying homage to classic IRIS GL / OpenGL workstation demos.
+  3. **6-Face Topology** — Colors each of the 6 three-segment face motifs distinctly with segment boundary ticks.
+  4. **IRIS X-Ray Glass** — Double-sided holographic Fresnel shader revealing overlapping front and back tubes.
+- **Workstation Demo Homage Controls**: Switchable procedural PMREM environment maps (`E`), Red/Cyan stereo **Anaglyph 3D** post-processing via TSL `AnaglyphPassNode` (`A`), 3-axis workstation tumbling (`R`), and 18-corner skeleton + $\langle 1, 1, 1 \rangle$ axis guides (`G`).
+- **Live CAD Parameter Sliders**: Adjust tube radius ($r/B$), inset ratio ($A/B$), and round vs. chamfered-beam cross-sections in real time.
+
+---
+
+## Running Locally & Deploying
+
+No bundler or `npm install` is required (uses standard browser ES Modules + `importmap`, ready for GitHub Pages with `.nojekyll`):
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open <http://localhost:8000/> in Chrome, Edge, Firefox, or Safari.
+
+---
+
+## Keyboard Shortcuts
+
+| Key | Action |
+|---|---|
+| `I` | Snap to `(1, 1, 1)` Orthographic Isometric Flower Illusion |
+| `R` | Toggle 3-axis workstation tumbling (or resume 3D perspective from isometric lock) |
+| `Space` | Play / pause single-stroke growth (`Segment 1 → 18`) |
+| `E` | Cycle procedural reflection environment maps |
+| `A` | Toggle Red/Cyan stereo Anaglyph 3D mode |
+| `G` | Toggle bounding ghost cube, 18-corner skeleton, and `(1, 1, 1)` optical axis |
+| `1` – `4` | Switch TSL Node Material shader |
+
+---
+
+## References & Trademark Notice
+
+- Geometric inspiration: Scott Kim's 1982 3D Cube design and [Martin Steen's OpenGL SGI Logo Demo](https://www.martin-steen.de/sgi/cube.html).
+- **Trademark disclaimer:** *SGI and the SGI cube logo are trademarks / historical marks of Silicon Graphics, Inc. / Hewlett Packard Enterprise. This repository is an independent educational computer-graphics and 3D geometry demonstration; all meshes and textures are generated procedurally from mathematical equations.*
+- Source code in this repository is released under the [MIT License](LICENSE).

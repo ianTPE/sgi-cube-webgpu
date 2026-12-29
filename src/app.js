@@ -1,0 +1,829 @@
+import * as THREE from "three/webgpu";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { anaglyphPass } from "three/addons/tsl/display/AnaglyphPassNode.js";
+import {
+  FACE_LABELS,
+  buildSGITubeGeometry,
+  buildStructuralGuides,
+} from "./geometry.js";
+import {
+  buildEnvironmentLibrary,
+  createTSLMaterialSuite,
+} from "./materials.js";
+
+const I18N = {
+  zh: {
+    kicker: "Scott Kim (1982) · SGI 3D 工作站圖騰",
+    title: "一筆畫 18 段立體方塊",
+    subtitle: "在三維空間走完立方體六個面的單一封閉管線；對齊 (1,1,1) 正交等角視角即化為平面六角花瓣錯覺。",
+    snapBtn: "✦ 對齊等角花瓣錯覺 (I)",
+    freeBtn: "↻ 恢復 3D 自由翻轉 (R)",
+    projSection: "視角與投影 (Projection)",
+    projPersp: "透視 3D",
+    projOrtho: "正交等角",
+    strokeSection: "一筆畫路徑拆解 (Single-Stroke)",
+    tracePlay: "▶ 播放一筆畫生長",
+    tracePause: "⏸ 暫停生長",
+    segClosed: "18 / 18 段 · 頭尾相接封閉迴路",
+    segProgress: (s, face) => `第 ${s} / 18 段 · ${face}`,
+    matSection: "TSL 材質著色器 (WebGPU TSL)",
+    matIndigo: "Indigo² 靛青金屬",
+    matChrome: "90s 鏡面鉻反射",
+    matAnatomy: "六面 18 段拓撲色",
+    matBlueprint: "IRIS 透視全息圖",
+    envLabel: "環境反射貼圖 (E)",
+    geoSection: "幾何截面與比例 (CAD Parameters)",
+    profRound: "圓管截面",
+    profChamfer: "導角方管",
+    radiusLabel: "管徑 (r/B)",
+    insetLabel: "內縮比 (A/B)",
+    pulseLabel: "TSL 光脈衝",
+    resetGeo: "重置經典比例 (B:A:r = 6:4:1)",
+    togglesSection: "經典展示開關",
+    togRotate: "三軸自動翻轉 (R)",
+    togGuides: "顯示 18 轉折骨架與 (1,1,1) 軸 (G)",
+    togAnaglyph: "紅藍立體眼鏡模式 (A)",
+    panelHide: "收合面板",
+    panelShow: "展開控制",
+    viewLocked: "已鎖定 (1,1,1) 正交等角錯覺視角 — 拖曳畫面可微幅偏轉看穿 3D 深度",
+    viewFree: "3D 自由視角 — 拖曳旋轉、滾輪縮放，按 [I] 瞬間卡入平面六角花瓣",
+    faces: ["+X 面", "-Y 面", "+Z 面", "-X 面", "+Y 面", "-Z 面"],
+    keysHint: "[I] 等角錯覺  [Space] 一筆畫  [R] 翻轉  [E] 環境光  [A] 紅藍 3D  [G] 幾何骨架",
+    trademark:
+      "SGI 與 SGI 方塊標誌為 Silicon Graphics / Hewlett Packard Enterprise 之商標。本專案為獨立之電腦圖學與數學幾何教育展示（程序化生成幾何，MIT 授權）。",
+  },
+  en: {
+    kicker: "Scott Kim (1982) · SGI Workstation Emblem",
+    title: "18-Segment Single-Stroke Cube",
+    subtitle: "One continuous closed 3D pipe traversing all six cube faces; along the (1,1,1) orthographic axis it locks into a flat hexagonal flower.",
+    snapBtn: "✦ Snap to Isometric Illusion (I)",
+    freeBtn: "↻ Resume 3D Tumbling (R)",
+    projSection: "Camera & Projection",
+    projPersp: "Perspective 3D",
+    projOrtho: "Orthographic",
+    strokeSection: "Single-Stroke Path (1 → 18)",
+    tracePlay: "▶ Trace Single Stroke",
+    tracePause: "⏸ Pause Trace",
+    segClosed: "18 / 18 · Closed Continuous Loop",
+    segProgress: (s, face) => `Segment ${s} / 18 · ${face}`,
+    matSection: "WebGPU TSL Node Shader",
+    matIndigo: "Indigo² Alloy",
+    matChrome: "1993 Mirror Chrome",
+    matAnatomy: "6-Face Topology",
+    matBlueprint: "IRIS X-Ray Glass",
+    envLabel: "Environment Map (E)",
+    geoSection: "CAD Profile & Proportions",
+    profRound: "Round Pipe",
+    profChamfer: "Chamfered Beam",
+    radiusLabel: "Tube Radius (r/B)",
+    insetLabel: "Inset Ratio (A/B)",
+    pulseLabel: "TSL Pulse",
+    resetGeo: "Reset Classic (B:A:r = 6:4:1)",
+    togglesSection: "Workstation Demo Modes",
+    togRotate: "3-Axis Tumbling (R)",
+    togGuides: "18-Corner Skeleton & (1,1,1) Axis (G)",
+    togAnaglyph: "Red/Cyan Anaglyph 3D (A)",
+    panelHide: "Hide Controls",
+    panelShow: "Controls",
+    viewLocked: "Aligned to (1,1,1) Orthographic Illusion — drag slightly to break the 2D flower into 3D",
+    viewFree: "3D Free Orbit — drag to orbit, scroll to zoom, press [I] to snap into the hexagonal flower",
+    faces: FACE_LABELS,
+    keysHint: "[I] Isometric  [Space] Trace 1→18  [R] Rotate  [E] Env Map  [A] Anaglyph  [G] Guides",
+    trademark:
+      "SGI and the SGI cube logo are trademarks of Silicon Graphics / Hewlett Packard Enterprise. Independent educational 3D geometry & WebGPU demo (procedural math, MIT License).",
+  },
+};
+
+const BASE_FOV = 38;
+const MIN_DOLLY_FOV = 1.25;
+const BASE_VIEW_HEIGHT = 4.65;
+const ISO_DIR = new THREE.Vector3(1, 1, 1).normalize();
+
+export async function initSGICubeApp() {
+  const canvas = document.getElementById("scene");
+  const backendBadge = document.getElementById("backend-badge");
+
+  const state = {
+    lang: (navigator.language || "zh").toLowerCase().startsWith("zh") ? "zh" : "en",
+    projection: "perspective", // "perspective" | "orthographic"
+    isometricAligned: false,
+    autoRotate: true,
+    showGuides: false,
+    anaglyph: false,
+    materialKey: "indigo",
+    envIndex: 0,
+    profile: "round",
+    outerSize: 1.0,
+    insetRatio: 4 / 6,
+    tubeRadius: 1 / 6,
+    bendRadius: 1 / 6,
+    drawProgress: 1.0,
+    tracing: false,
+    viewHeight: BASE_VIEW_HEIGHT,
+  };
+
+  // 1. Initialize Three.js WebGPURenderer (auto falls back to WebGL 2 if WebGPU is unavailable)
+  const renderer = new THREE.WebGPURenderer({
+    canvas,
+    antialias: true,
+    powerPreference: "high-performance",
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+
+  await renderer.init();
+
+  const isWebGPU = renderer.backend?.isWebGPUBackend === true;
+  backendBadge.textContent = isWebGPU ? "WebGPU · TSL" : "WebGL 2 Fallback · TSL";
+  backendBadge.dataset.webgpu = isWebGPU ? "true" : "false";
+
+  // 2. Scene, Studio Lighting & Procedural Environment Maps
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x090d14);
+
+  const envs = buildEnvironmentLibrary(renderer);
+  scene.environment = envs[state.envIndex].texture;
+
+  const keyLight = new THREE.DirectionalLight(0xf6f9ff, 1.45);
+  keyLight.position.set(4.5, 7.0, 5.5);
+  scene.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(0x52e5ff, 0.85);
+  rimLight.position.set(-6.0, -3.5, -4.5);
+  scene.add(rimLight);
+
+  const fillLight = new THREE.DirectionalLight(0x8e6bff, 0.6);
+  fillLight.position.set(-3.0, 4.0, 6.0);
+  scene.add(fillLight);
+
+  // 3. Cameras (Perspective + Orthographic kept strictly in visual height sync)
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const perspCamera = new THREE.PerspectiveCamera(BASE_FOV, aspect, 0.1, 600);
+  const orthoCamera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 600);
+
+  const getResponsiveHeight = (baseH) => {
+    const a = window.innerWidth / Math.max(1, window.innerHeight);
+    return a < 1 ? baseH / Math.max(0.52, a * 0.96) : baseH;
+  };
+
+  const distanceForFov = (height, fovDeg) => {
+    const halfRad = THREE.MathUtils.degToRad(fovDeg * 0.5);
+    return height / (2 * Math.tan(halfRad));
+  };
+
+  const syncOrthoFrustum = (height) => {
+    const a = window.innerWidth / Math.max(1, window.innerHeight);
+    const effH = getResponsiveHeight(height);
+    orthoCamera.top = effH * 0.5;
+    orthoCamera.bottom = -effH * 0.5;
+    orthoCamera.left = -effH * a * 0.5;
+    orthoCamera.right = effH * a * 0.5;
+    orthoCamera.zoom = 1;
+    orthoCamera.updateProjectionMatrix();
+  };
+
+  // Start slightly off-isometric so the opening 3D silhouette is immediately rich and clear
+  const initDist = distanceForFov(getResponsiveHeight(state.viewHeight), BASE_FOV);
+  perspCamera.position.set(0.66, 0.52, 0.84).normalize().multiplyScalar(initDist);
+  perspCamera.lookAt(0, 0, 0);
+  syncOrthoFrustum(state.viewHeight);
+  orthoCamera.position.copy(ISO_DIR).multiplyScalar(14);
+  orthoCamera.lookAt(0, 0, 0);
+
+  let activeCamera = perspCamera;
+
+  const controls = new OrbitControls(activeCamera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.065;
+  controls.enablePan = false;
+  controls.minDistance = 2.2;
+  controls.maxDistance = 260;
+
+  // 4. SGI Cube Group, TSL Materials, Tracer Tip & Structural Guides
+  const cubeGroup = new THREE.Group();
+  scene.add(cubeGroup);
+
+  const { uPulse, materials } = createTSLMaterialSuite();
+
+  let tubeBuild = buildSGITubeGeometry({
+    outerSize: state.outerSize,
+    insetRatio: state.insetRatio,
+    tubeRadius: state.tubeRadius,
+    bendRadius: state.bendRadius,
+    profile: state.profile,
+    drawProgress: state.drawProgress,
+  });
+
+  const cubeMesh = new THREE.Mesh(tubeBuild.geometry, materials[state.materialKey]);
+  cubeGroup.add(cubeMesh);
+
+  // Glowing tip orb shown during partial single-stroke trace (progress < 1)
+  const tipOrb = new THREE.Mesh(
+    new THREE.SphereGeometry(state.tubeRadius * 1.28, 20, 16),
+    new THREE.MeshBasicNodeMaterial({ color: 0x7efce8 })
+  );
+  tipOrb.visible = false;
+  cubeGroup.add(tipOrb);
+
+  let guidesGroup = buildStructuralGuides({
+    outerSize: state.outerSize,
+    insetRatio: state.insetRatio,
+  });
+  guidesGroup.visible = state.showGuides;
+  cubeGroup.add(guidesGroup);
+
+  const rebuildGeometry = (rebuildGuides = false) => {
+    const next = buildSGITubeGeometry({
+      outerSize: state.outerSize,
+      insetRatio: state.insetRatio,
+      tubeRadius: state.tubeRadius,
+      bendRadius: Math.min(state.tubeRadius * 1.05, 0.24),
+      profile: state.profile,
+      drawProgress: state.drawProgress,
+    });
+    cubeMesh.geometry.dispose();
+    cubeMesh.geometry = next.geometry;
+    tubeBuild = next;
+
+    if (!next.isClosed) {
+      tipOrb.visible = true;
+      tipOrb.position.copy(next.tipFrame.pos);
+      const s = state.tubeRadius / (1 / 6);
+      tipOrb.scale.setScalar(s);
+    } else {
+      tipOrb.visible = false;
+    }
+
+    if (rebuildGuides) {
+      cubeGroup.remove(guidesGroup);
+      guidesGroup.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) obj.material.dispose();
+      });
+      guidesGroup = buildStructuralGuides({
+        outerSize: state.outerSize,
+        insetRatio: state.insetRatio,
+      });
+      guidesGroup.visible = state.showGuides;
+      cubeGroup.add(guidesGroup);
+    }
+
+    updateStrokeReadout();
+  };
+
+  // 5. Smooth Dolly-Zoom Camera Glide (Perspective 38° <-> (1,1,1) Orthographic Illusion)
+  let glide = null;
+
+  const captureCurrentBaseHeight = () => {
+    if (activeCamera === perspCamera) {
+      const dist = perspCamera.position.length();
+      const effH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(perspCamera.fov * 0.5));
+      const a = window.innerWidth / Math.max(1, window.innerHeight);
+      const scale = a < 1 ? 1 / Math.max(0.52, a * 0.96) : 1;
+      state.viewHeight = THREE.MathUtils.clamp(effH / scale, 2.2, 12.0);
+    } else {
+      const effH = (orthoCamera.top - orthoCamera.bottom) / Math.max(0.1, orthoCamera.zoom);
+      const a = window.innerWidth / Math.max(1, window.innerHeight);
+      const scale = a < 1 ? 1 / Math.max(0.52, a * 0.96) : 1;
+      state.viewHeight = THREE.MathUtils.clamp(effH / scale, 2.2, 12.0);
+    }
+  };
+
+  const switchCameraImmediate = (mode, dir = null, upVec = null) => {
+    captureCurrentBaseHeight();
+    const targetDir = (dir || activeCamera.position.clone()).normalize();
+    const targetUp = (upVec || activeCamera.up.clone()).normalize();
+    const effH = getResponsiveHeight(state.viewHeight);
+
+    if (mode === "orthographic") {
+      syncOrthoFrustum(state.viewHeight);
+      orthoCamera.position.copy(targetDir).multiplyScalar(14);
+      orthoCamera.up.copy(targetUp);
+      orthoCamera.lookAt(0, 0, 0);
+      activeCamera = orthoCamera;
+    } else {
+      perspCamera.fov = BASE_FOV;
+      perspCamera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      perspCamera.updateProjectionMatrix();
+      const d = distanceForFov(effH, BASE_FOV);
+      perspCamera.position.copy(targetDir).multiplyScalar(d);
+      perspCamera.up.copy(targetUp);
+      perspCamera.lookAt(0, 0, 0);
+      activeCamera = perspCamera;
+    }
+
+    state.projection = mode;
+    controls.object = activeCamera;
+    controls.target.set(0, 0, 0);
+    controls.update();
+    invalidateAnaglyph();
+    syncUIState();
+  };
+
+  const snapToIsometricIllusion = () => {
+    captureCurrentBaseHeight();
+    state.autoRotate = false;
+
+    // Glide using perspCamera with dolly-zoom (fov -> MIN_DOLLY_FOV), then lock to orthoCamera!
+    const startDir = activeCamera.position.clone().normalize();
+    const startFov = activeCamera === orthoCamera ? MIN_DOLLY_FOV : perspCamera.fov;
+    const startUp = activeCamera.up.clone().normalize();
+    const startCubeQuat = cubeGroup.quaternion.clone();
+
+    if (activeCamera !== perspCamera) {
+      perspCamera.fov = startFov;
+      perspCamera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      perspCamera.updateProjectionMatrix();
+      const d = distanceForFov(getResponsiveHeight(state.viewHeight), startFov);
+      perspCamera.position.copy(startDir).multiplyScalar(d);
+      perspCamera.up.copy(startUp);
+      perspCamera.lookAt(0, 0, 0);
+      activeCamera = perspCamera;
+      controls.object = perspCamera;
+      invalidateAnaglyph();
+    }
+
+    glide = {
+      t0: performance.now(),
+      duration: 760,
+      startDir,
+      endDir: ISO_DIR.clone(),
+      startUp,
+      endUp: new THREE.Vector3(0, 1, 0),
+      startFov,
+      endFov: MIN_DOLLY_FOV,
+      startCubeQuat,
+      endCubeQuat: new THREE.Quaternion(), // Identity aligns cube corners with world axes!
+      finishAsOrtho: true,
+    };
+
+    state.isometricAligned = true;
+    state.projection = "orthographic";
+    syncUIState();
+  };
+
+  const resumeFree3D = () => {
+    captureCurrentBaseHeight();
+    const startDir = activeCamera.position.clone().normalize();
+    const startUp = activeCamera.up.clone().normalize();
+    const startFov = activeCamera === orthoCamera ? MIN_DOLLY_FOV : perspCamera.fov;
+
+    if (activeCamera !== perspCamera) {
+      perspCamera.fov = startFov;
+      perspCamera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      perspCamera.updateProjectionMatrix();
+      perspCamera.position
+        .copy(startDir)
+        .multiplyScalar(distanceForFov(getResponsiveHeight(state.viewHeight), startFov));
+      perspCamera.up.copy(startUp);
+      perspCamera.lookAt(0, 0, 0);
+      activeCamera = perspCamera;
+      controls.object = perspCamera;
+      invalidateAnaglyph();
+    }
+
+    // Slight oblique offset so 3D depth immediately pops out from the flat hexagon
+    const obliqueDir = new THREE.Vector3(0.68, 0.50, 0.86).normalize();
+    glide = {
+      t0: performance.now(),
+      duration: 620,
+      startDir,
+      endDir: startDir.distanceTo(ISO_DIR) < 0.08 ? obliqueDir : startDir,
+      startUp,
+      endUp: new THREE.Vector3(0, 1, 0),
+      startFov,
+      endFov: BASE_FOV,
+      startCubeQuat: cubeGroup.quaternion.clone(),
+      endCubeQuat: cubeGroup.quaternion.clone(),
+      finishAsOrtho: false,
+    };
+
+    state.isometricAligned = false;
+    state.projection = "perspective";
+    state.autoRotate = true;
+    syncUIState();
+  };
+
+  controls.addEventListener("start", () => {
+    if (glide) {
+      glide = null;
+    }
+    if (state.isometricAligned) {
+      state.isometricAligned = false;
+      syncUIState();
+    }
+  });
+
+  // 6. Anaglyph 3D Stereo RenderPipeline (TSL AnaglyphPassNode, homage to Martin Steen's `A` key)
+  let anaglyphPipeline = null;
+  let anaglyphNode = null;
+  let anaglyphCamRef = null;
+
+  const invalidateAnaglyph = () => {
+    if (anaglyphPipeline) {
+      if (typeof anaglyphPipeline.dispose === "function") {
+        anaglyphPipeline.dispose();
+      }
+      anaglyphPipeline = null;
+      anaglyphNode = null;
+      anaglyphCamRef = null;
+    }
+  };
+
+  const renderScene = () => {
+    if (state.anaglyph) {
+      try {
+        // Off-axis stereo projection requires a PerspectiveCamera frustum
+        const stereoCam = activeCamera === perspCamera ? perspCamera : (() => {
+          const effH = getResponsiveHeight(state.viewHeight);
+          const d = distanceForFov(effH, BASE_FOV);
+          perspCamera.fov = BASE_FOV;
+          perspCamera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+          perspCamera.updateProjectionMatrix();
+          perspCamera.position.copy(activeCamera.position).normalize().multiplyScalar(d);
+          perspCamera.up.copy(activeCamera.up);
+          perspCamera.lookAt(0, 0, 0);
+          return perspCamera;
+        })();
+
+        if (!anaglyphPipeline || anaglyphCamRef !== stereoCam) {
+          invalidateAnaglyph();
+          const PipelineClass = THREE.RenderPipeline || THREE.PostProcessing;
+          anaglyphPipeline = new PipelineClass(renderer);
+          anaglyphNode = anaglyphPass(scene, stereoCam);
+          anaglyphPipeline.outputNode = anaglyphNode;
+          anaglyphCamRef = stereoCam;
+        }
+        const focusDist = Math.max(1.5, stereoCam.position.length());
+        anaglyphNode.planeDistance = focusDist;
+        anaglyphNode.eyeSep = focusDist * 0.036;
+        anaglyphPipeline.render();
+        return;
+      } catch (err) {
+        console.warn("Anaglyph pass unavailable, reverting to standard render:", err);
+        state.anaglyph = false;
+        syncUIState();
+      }
+    }
+    renderer.render(scene, activeCamera);
+  };
+
+  // 7. UI Wiring & Bilingual Readouts
+  const $ = (id) => document.getElementById(id);
+
+  const updateStrokeReadout = () => {
+    const dict = I18N[state.lang];
+    const slider = $("slider-stroke");
+    const label = $("stroke-readout");
+    slider.value = String(Math.round(state.drawProgress * 1000));
+    if (tubeBuild.isClosed) {
+      label.textContent = dict.segClosed;
+    } else {
+      const seg = tubeBuild.activeSegment; // 1..18
+      const motifIdx = Math.floor((seg - 1) / 3);
+      label.textContent = dict.segProgress(seg, dict.faces[motifIdx]);
+    }
+  };
+
+  const syncUIState = () => {
+    const dict = I18N[state.lang];
+
+    document.documentElement.lang = state.lang === "zh" ? "zh-Hant" : "en";
+    $("ui-kicker").textContent = dict.kicker;
+    $("ui-title").textContent = dict.title;
+    $("ui-subtitle").textContent = dict.subtitle;
+
+    $("btn-snap").textContent = dict.snapBtn;
+    $("btn-snap").dataset.active = state.isometricAligned ? "true" : "false";
+    $("btn-free").textContent = dict.freeBtn;
+
+    $("sec-proj").textContent = dict.projSection;
+    $("btn-persp").textContent = dict.projPersp;
+    $("btn-persp").dataset.active = state.projection === "perspective" ? "true" : "false";
+    $("btn-ortho").textContent = dict.projOrtho;
+    $("btn-ortho").dataset.active = state.projection === "orthographic" ? "true" : "false";
+
+    $("sec-stroke").textContent = dict.strokeSection;
+    $("btn-trace").textContent = state.tracing ? dict.tracePause : dict.tracePlay;
+    $("btn-trace").dataset.active = state.tracing ? "true" : "false";
+    updateStrokeReadout();
+
+    $("sec-mat").textContent = dict.matSection;
+    $("mat-indigo").textContent = dict.matIndigo;
+    $("mat-chrome").textContent = dict.matChrome;
+    $("mat-anatomy").textContent = dict.matAnatomy;
+    $("mat-blueprint").textContent = dict.matBlueprint;
+    for (const key of ["indigo", "chrome", "anatomy", "blueprint"]) {
+      $(`mat-${key}`).dataset.active = state.materialKey === key ? "true" : "false";
+    }
+
+    $("lbl-env").textContent = dict.envLabel;
+    const envObj = envs[state.envIndex];
+    $("btn-env").textContent = state.lang === "zh" ? envObj.labelZh : envObj.labelEn;
+
+    $("sec-geo").textContent = dict.geoSection;
+    $("prof-round").textContent = dict.profRound;
+    $("prof-round").dataset.active = state.profile === "round" ? "true" : "false";
+    $("prof-chamfer").textContent = dict.profChamfer;
+    $("prof-chamfer").dataset.active = state.profile === "chamfer" ? "true" : "false";
+
+    $("lbl-radius").textContent = dict.radiusLabel;
+    $("val-radius").textContent = state.tubeRadius.toFixed(3);
+    $("slider-radius").value = String(state.tubeRadius);
+
+    $("lbl-inset").textContent = dict.insetLabel;
+    $("val-inset").textContent = state.insetRatio.toFixed(3);
+    $("slider-inset").value = String(state.insetRatio);
+
+    $("lbl-pulse").textContent = dict.pulseLabel;
+    $("val-pulse").textContent = Number(uPulse.value).toFixed(2);
+    $("slider-pulse").value = String(uPulse.value);
+
+    $("btn-reset-geo").textContent = dict.resetGeo;
+
+    $("sec-toggles").textContent = dict.togglesSection;
+    $("lbl-rotate").textContent = dict.togRotate;
+    $("chk-rotate").checked = state.autoRotate;
+    $("lbl-guides").textContent = dict.togGuides;
+    $("chk-guides").checked = state.showGuides;
+    $("lbl-anaglyph").textContent = dict.togAnaglyph;
+    $("chk-anaglyph").checked = state.anaglyph;
+
+    const panel = $("control-panel");
+    const collapsed = panel.dataset.collapsed === "true";
+    $("btn-collapse").textContent = collapsed ? dict.panelShow : dict.panelHide;
+
+    $("btn-lang").textContent = state.lang === "zh" ? "EN" : "繁中";
+    $("view-status").textContent = state.isometricAligned ? dict.viewLocked : dict.viewFree;
+    $("view-status").dataset.locked = state.isometricAligned ? "true" : "false";
+    $("keys-hint").textContent = dict.keysHint;
+    $("trademark-note").textContent = dict.trademark;
+  };
+
+  // Event listeners
+  $("btn-snap").addEventListener("click", () => snapToIsometricIllusion());
+  $("btn-free").addEventListener("click", () => resumeFree3D());
+
+  $("btn-persp").addEventListener("click", () => {
+    glide = null;
+    state.isometricAligned = false;
+    switchCameraImmediate("perspective");
+  });
+
+  $("btn-ortho").addEventListener("click", () => {
+    glide = null;
+    switchCameraImmediate("orthographic");
+  });
+
+  const toggleTrace = () => {
+    if (!state.tracing && state.drawProgress >= 0.999) {
+      state.drawProgress = 0.005;
+      rebuildGeometry(false);
+    }
+    state.tracing = !state.tracing;
+    syncUIState();
+  };
+
+  $("btn-trace").addEventListener("click", toggleTrace);
+
+  $("slider-stroke").addEventListener("input", (e) => {
+    state.tracing = false;
+    state.drawProgress = Number(e.target.value) / 1000;
+    rebuildGeometry(false);
+    syncUIState();
+  });
+
+  for (const key of ["indigo", "chrome", "anatomy", "blueprint"]) {
+    $(`mat-${key}`).addEventListener("click", () => {
+      state.materialKey = key;
+      cubeMesh.material = materials[key];
+      syncUIState();
+    });
+  }
+
+  const cycleEnv = () => {
+    state.envIndex = (state.envIndex + 1) % envs.length;
+    scene.environment = envs[state.envIndex].texture;
+    syncUIState();
+  };
+  $("btn-env").addEventListener("click", cycleEnv);
+
+  $("prof-round").addEventListener("click", () => {
+    state.profile = "round";
+    rebuildGeometry(false);
+    syncUIState();
+  });
+  $("prof-chamfer").addEventListener("click", () => {
+    state.profile = "chamfer";
+    rebuildGeometry(false);
+    syncUIState();
+  });
+
+  $("slider-radius").addEventListener("input", (e) => {
+    state.tubeRadius = Number(e.target.value);
+    rebuildGeometry(false);
+    syncUIState();
+  });
+
+  $("slider-inset").addEventListener("input", (e) => {
+    state.insetRatio = Number(e.target.value);
+    rebuildGeometry(true);
+    syncUIState();
+  });
+
+  $("slider-pulse").addEventListener("input", (e) => {
+    uPulse.value = Number(e.target.value);
+    syncUIState();
+  });
+
+  $("btn-reset-geo").addEventListener("click", () => {
+    state.tubeRadius = 1 / 6;
+    state.insetRatio = 4 / 6;
+    state.bendRadius = 1 / 6;
+    state.profile = "round";
+    state.drawProgress = 1.0;
+    state.tracing = false;
+    uPulse.value = 0.35;
+    rebuildGeometry(true);
+    syncUIState();
+  });
+
+  $("chk-rotate").addEventListener("change", (e) => {
+    state.autoRotate = e.target.checked;
+    if (state.autoRotate && state.isometricAligned) {
+      state.isometricAligned = false;
+    }
+    syncUIState();
+  });
+
+  $("chk-guides").addEventListener("change", (e) => {
+    state.showGuides = e.target.checked;
+    guidesGroup.visible = state.showGuides;
+    syncUIState();
+  });
+
+  $("chk-anaglyph").addEventListener("change", (e) => {
+    state.anaglyph = e.target.checked;
+    syncUIState();
+  });
+
+  $("btn-collapse").addEventListener("click", () => {
+    const panel = $("control-panel");
+    panel.dataset.collapsed = panel.dataset.collapsed === "true" ? "false" : "true";
+    syncUIState();
+  });
+
+  $("btn-lang").addEventListener("click", () => {
+    state.lang = state.lang === "zh" ? "en" : "zh";
+    syncUIState();
+  });
+
+  // Keyboard shortcuts (homage to Martin Steen's SGI Demo: E, A, R + I, G, Space, 1-4)
+  window.addEventListener("keydown", (e) => {
+    if (e.target && ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+    const k = e.key.toLowerCase();
+    if (k === "i") {
+      e.preventDefault();
+      snapToIsometricIllusion();
+    } else if (k === "r") {
+      e.preventDefault();
+      if (state.isometricAligned) {
+        resumeFree3D();
+      } else {
+        state.autoRotate = !state.autoRotate;
+        syncUIState();
+      }
+    } else if (k === "e") {
+      e.preventDefault();
+      cycleEnv();
+    } else if (k === "a") {
+      e.preventDefault();
+      state.anaglyph = !state.anaglyph;
+      syncUIState();
+    } else if (k === "g") {
+      e.preventDefault();
+      state.showGuides = !state.showGuides;
+      guidesGroup.visible = state.showGuides;
+      syncUIState();
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      toggleTrace();
+    } else if (["1", "2", "3", "4"].includes(k)) {
+      const keys = ["indigo", "chrome", "anatomy", "blueprint"];
+      state.materialKey = keys[Number(k) - 1];
+      cubeMesh.material = materials[state.materialKey];
+      syncUIState();
+    }
+  });
+
+  // Responsive resize
+  window.addEventListener("resize", () => {
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    renderer.setSize(w, h, false);
+
+    perspCamera.aspect = w / h;
+    perspCamera.updateProjectionMatrix();
+
+    syncOrthoFrustum(state.viewHeight);
+    invalidateAnaglyph();
+  });
+
+  // Collapse drawer automatically on narrow phone screens so the 3D cube shines first
+  if (window.innerWidth < 720) {
+    $("control-panel").dataset.collapsed = "true";
+  }
+
+  syncUIState();
+
+  // 8. Main Animation Loop
+  let prevTime = performance.now();
+
+  const easeInOutCubic = (x) =>
+    x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+  renderer.setAnimationLoop((now) => {
+    const dt = Math.min(0.05, Math.max(0.0001, (now - prevTime) * 0.001));
+    prevTime = now;
+
+    // Handle active dolly-zoom camera glide
+    if (glide) {
+      const rawT = (now - glide.t0) / glide.duration;
+      const t = Math.min(1, Math.max(0, rawT));
+      const k = easeInOutCubic(t);
+
+      const dir = new THREE.Vector3().lerpVectors(glide.startDir, glide.endDir, k).normalize();
+      const up = new THREE.Vector3().lerpVectors(glide.startUp, glide.endUp, k).normalize();
+      const fov = THREE.MathUtils.lerp(glide.startFov, glide.endFov, k);
+      const effH = getResponsiveHeight(state.viewHeight);
+      const dist = distanceForFov(effH, fov);
+
+      perspCamera.fov = fov;
+      perspCamera.updateProjectionMatrix();
+      perspCamera.position.copy(dir).multiplyScalar(dist);
+      perspCamera.up.copy(up);
+      perspCamera.lookAt(0, 0, 0);
+
+      cubeGroup.quaternion.slerpQuaternions(glide.startCubeQuat, glide.endCubeQuat, k);
+
+      if (t >= 1) {
+        const finishOrtho = glide.finishAsOrtho;
+        const finalDir = glide.endDir.clone();
+        const finalUp = glide.endUp.clone();
+        glide = null;
+
+        if (finishOrtho) {
+          syncOrthoFrustum(state.viewHeight);
+          orthoCamera.position.copy(finalDir).multiplyScalar(14);
+          orthoCamera.up.copy(finalUp);
+          orthoCamera.lookAt(0, 0, 0);
+          activeCamera = orthoCamera;
+          controls.object = orthoCamera;
+          controls.target.set(0, 0, 0);
+          controls.update();
+          invalidateAnaglyph();
+        } else {
+          controls.object = perspCamera;
+          controls.target.set(0, 0, 0);
+          controls.update();
+        }
+      }
+    } else {
+      // Gentle SGI workstation 3-axis tumbling when autoRotate is enabled
+      if (state.autoRotate) {
+        cubeGroup.rotation.y += dt * 0.46;
+        cubeGroup.rotation.x += dt * 0.23;
+        cubeGroup.rotation.z += dt * 0.11;
+      }
+      controls.update();
+    }
+
+    // Single-stroke 1->18 growth animation
+    if (state.tracing) {
+      state.drawProgress += dt * 0.18;
+      if (state.drawProgress >= 1.0) {
+        state.drawProgress = 1.0;
+        state.tracing = false;
+        rebuildGeometry(false);
+        syncUIState();
+      } else {
+        rebuildGeometry(false);
+      }
+    }
+
+    renderScene();
+  });
+
+  // Expose minimal debug hooks for automated verification
+  window.__sgiCubeApp = {
+    state,
+    renderer,
+    snapToIsometricIllusion,
+    resumeFree3D,
+    rebuildGeometry,
+  };
+}

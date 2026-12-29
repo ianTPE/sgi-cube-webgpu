@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>18-Segment SGI Cube — Three.js + WebGPU (TSL)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23090d14'/%3E%3Cpolygon points='32,7 54,19.5 54,44.5 32,57 10,44.5 10,19.5' fill='none' stroke='%2356ebd7' stroke-width='4.5' stroke-linejoin='round'/%3E%3Cpath d='M32,7 L32,32 L54,44.5 M32,32 L10,44.5' fill='none' stroke='%237a6cff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <meta name="description" content="Interactive Three.js + WebGPU (TSL) procedural geometry demo of Scott Kim's 1982 18-segment single-stroke 3D cube and isometric flower optical illusion.">
+  <style>
+    :root {
+      --bg: #090d14;
+      --panel: rgba(14, 20, 31, 0.78);
+      --panel-border: rgba(126, 168, 210, 0.20);
+      --fg: #eaf1f8;
+      --muted: #93a6ba;
+      --accent: #56ebd7;
+      --accent-2: #7a6cff;
+      --btn-bg: rgba(27, 37, 54, 0.85);
+      --btn-hover: rgba(42, 57, 82, 0.95);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 45%, #131c2e 0%, #090d14 72%);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    canvas#scene {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+    }
+
+    /* Top-Left Header HUD */
+    header.hud-brand {
+      position: fixed;
+      top: 16px;
+      left: 18px;
+      z-index: 10;
+      max-width: min(460px, calc(100vw - 140px));
+      pointer-events: none;
+    }
+
+    .brand-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .kicker {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font: 600 11px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      background: rgba(86, 235, 215, 0.14);
+      color: #7efce8;
+      border: 1px solid rgba(86, 235, 215, 0.36);
+    }
+    .badge[data-webgpu="false"] {
+      background: rgba(245, 179, 88, 0.14);
+      color: #ffd089;
+      border-color: rgba(245, 179, 88, 0.38);
+    }
+
+    header.hud-brand h1 {
+      margin: 5px 0 6px;
+      font-size: clamp(20px, 2.4vw, 28px);
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      text-shadow: 0 2px 16px rgba(0, 0, 0, 0.65);
+    }
+
+    header.hud-brand p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.48;
+      color: var(--muted);
+      text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8);
+    }
+
+    .status-pill {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 5px 11px;
+      border-radius: 8px;
+      background: rgba(13, 20, 31, 0.72);
+      border: 1px solid var(--panel-border);
+      font-size: 12px;
+      color: #c5d6e8;
+      backdrop-filter: blur(10px);
+    }
+    .status-pill[data-locked="true"] {
+      border-color: rgba(86, 235, 215, 0.55);
+      color: #98fff0;
+    }
+
+    /* Right Control Drawer */
+    aside#control-panel {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 20;
+      width: min(330px, calc(100vw - 28px));
+      max-height: calc(100vh - 86px);
+      display: flex;
+      flex-direction: column;
+      border-radius: 14px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      overflow: hidden;
+    }
+
+    .panel-topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(126, 168, 210, 0.14);
+      background: rgba(9, 14, 23, 0.45);
+    }
+
+    aside#control-panel[data-collapsed="true"] {
+      width: auto;
+    }
+    aside#control-panel[data-collapsed="true"] .panel-body {
+      display: none;
+    }
+    aside#control-panel[data-collapsed="true"] .panel-topbar {
+      border-bottom: 0;
+    }
+
+    .panel-body {
+      padding: 10px 13px 12px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .sec-title {
+      margin: 0 0 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid rgba(135, 175, 215, 0.22);
+      border-radius: 8px;
+      background: var(--btn-bg);
+      color: var(--fg);
+      font: 600 12.5px/1.25 system-ui, -apple-system, sans-serif;
+      padding: 6.5px 10px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.08s;
+    }
+    button:hover {
+      background: var(--btn-hover);
+      border-color: rgba(135, 175, 215, 0.42);
+    }
+    button:active {
+      transform: translateY(1px);
+    }
+    button[data-active="true"] {
+      background: linear-gradient(135deg, rgba(86, 235, 215, 0.24), rgba(122, 108, 255, 0.28));
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    button.cta-snap {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 13.5px;
+      background: linear-gradient(135deg, rgba(58, 198, 184, 0.28), rgba(108, 92, 245, 0.34));
+      border-color: rgba(86, 235, 215, 0.55);
+    }
+    button.cta-snap:hover {
+      background: linear-gradient(135deg, rgba(58, 198, 184, 0.42), rgba(108, 92, 245, 0.48));
+    }
+
+    button.mini-btn {
+      padding: 5px 10px;
+      font-size: 11.5px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .stack-gap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .row-between {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .mono-val {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--accent);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      margin: 2px 0 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    label.chk-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: #d6e3f0;
+      cursor: pointer;
+      user-select: none;
+      padding: 2px 0;
+    }
+    label.chk-row input[type="checkbox"] {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+
+    #error-banner {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 50;
+      max-width: min(520px, calc(100vw - 32px));
+      padding: 18px 22px;
+      border-radius: 12px;
+      background: #1c1320;
+      border: 1px solid #f07474;
+      color: #ffe8e8;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* Bottom Footer: Shortcuts + Trademark Notice */
+    footer.hud-footer {
+      position: fixed;
+      left: 16px;
+      right: 16px;
+      bottom: 10px;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 6px 18px;
+      pointer-events: none;
+      font-size: 11px;
+      color: rgba(164, 184, 204, 0.78);
+    }
+
+    .keys-bar {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      background: rgba(10, 15, 24, 0.62);
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid rgba(126, 168, 210, 0.15);
+    }
+
+    .trademark {
+      max-width: 620px;
+      text-align: right;
+      line-height: 1.35;
+    }
+
+    @media (max-width: 720px) {
+      header.hud-brand p,
+      .keys-bar {
+        display: none;
+      }
+      .trademark {
+        text-align: left;
+        font-size: 10px;
+      }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+        "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+        "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.tsl.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header class="hud-brand">
+    <div class="brand-row">
+      <span id="ui-kicker" class="kicker">Scott Kim (1982) · SGI Workstation Emblem</span>
+      <span id="backend-badge" class="badge">Initializing…</span>
+    </div>
+    <h1 id="ui-title">18-Segment Single-Stroke Cube</h1>
+    <p id="ui-subtitle"></p>
+    <div id="view-status" class="status-pill"></div>
+  </header>
+
+  <aside id="control-panel" data-collapsed="false" aria-label="3D Controls">
+    <div class="panel-topbar">
+      <button id="btn-lang" class="mini-btn" type="button">EN</button>
+      <button id="btn-collapse" class="mini-btn" type="button">收合面板</button>
+    </div>
+
+    <div class="panel-body">
+      <div class="stack-gap">
+        <button id="btn-snap" class="cta-snap" type="button">✦ Snap to Isometric Illusion (I)</button>
+        <button id="btn-free" type="button">↻ Resume 3D Tumbling (R)</button>
+      </div>
+
+      <div>
+        <div id="sec-proj" class="sec-title">Camera &amp; Projection</div>
+        <div class="grid-2">
+          <button id="btn-persp" type="button">Perspective 3D</button>
+          <button id="btn-ortho" type="button">Orthographic</button>
+        </div>
+      </div>
+
+      <div class="stack-gap">
+        <div id="sec-stroke" class="sec-title">Single-Stroke Path (1 → 18)</div>
+        <button id="btn-trace" type="button">▶ Trace Single Stroke</button>
+        <input id="slider-stroke" type="range" min="5" max="1000" step="1" value="1000" aria-label="Stroke progress">
+        <div id="stroke-readout" class="mono-val">18 / 18</div>
+      </div>
+
+      <div class="stack-gap">
+        <div id="sec-mat" class="sec-title">WebGPU TSL Node Shader</div>
+        <div class="grid-2">
+          <button id="mat-indigo" type="button">Indigo² Alloy</button>
+          <button id="mat-chrome" type="button">1993 Mirror Chrome</button>
+          <button id="mat-anatomy" type="button">6-Face Topology</button>
+          <button id="mat-blueprint" type="button">IRIS X-Ray Glass</button>
+        </div>
+        <div class="row-between" style="margin-top: 4px;">
+          <span id="lbl-env">Environment Map (E)</span>
+          <button id="btn-env" class="mini-btn" type="button">SGI Cyber Studio</button>
+        </div>
+      </div>
+
+      <div class="stack-gap">
+        <div id="sec-geo" class="sec-title">CAD Profile &amp; Proportions</div>
+        <div class="grid-2">
+          <button id="prof-round" type="button">Round Pipe</button>
+          <button id="prof-chamfer" type="button">Chamfered Beam</button>
+        </div>
+
+        <div>
+          <div class="row-between">
+            <span id="lbl-radius">Tube Radius (r/B)</span>
+            <span id="val-radius" class="mono-val">0.167</span>
+          </div>
+          <input id="slider-radius" type="range" min="0.06" max="0.23" step="0.003" value="0.1667">
+        </div>
+
+        <div>
+          <div class="row-between">
+            <span id="lbl-inset">Inset Ratio (A/B)</span>
+            <span id="val-inset" class="mono-val">0.667</span>
+          </div>
+          <input id="slider-inset" type="range" min="0.38" max="0.80" step="0.005" value="0.6667">
+        </div>
+
+        <div>
+          <div class="row-between">
+            <span id="lbl-pulse">TSL Pulse</span>
+            <span id="val-pulse" class="mono-val">0.35</span>
+          </div>
+          <input id="slider-pulse" type="range" min="0" max="1" step="0.02" value="0.35">
+        </div>
+
+        <button id="btn-reset-geo" class="mini-btn" type="button">Reset Classic (B:A:r = 6:4:1)</button>
+      </div>
+
+      <div class="stack-gap">
+        <div id="sec-toggles" class="sec-title">Workstation Demo Modes</div>
+        <label class="chk-row">
+          <input id="chk-rotate" type="checkbox" checked>
+          <span id="lbl-rotate">3-Axis Tumbling (R)</span>
+        </label>
+        <label class="chk-row">
+          <input id="chk-guides" type="checkbox">
+          <span id="lbl-guides">18-Corner Skeleton &amp; (1,1,1) Axis (G)</span>
+        </label>
+        <label class="chk-row">
+          <input id="chk-anaglyph" type="checkbox">
+          <span id="lbl-anaglyph">Red/Cyan Anaglyph 3D (A)</span>
+        </label>
+      </div>
+    </div>
+  </aside>
+
+  <div id="error-banner" role="alert"></div>
+
+  <footer class="hud-footer">
+    <div id="keys-hint" class="keys-bar"></div>
+    <div id="trademark-note" class="trademark"></div>
+  </footer>
+
+  <script type="module">
+    import { initSGICubeApp } from "./src/app.js";
+
+    initSGICubeApp().catch((err) => {
+      console.error(err);
+      const banner = document.getElementById("error-banner");
+      banner.style.display = "block";
+      banner.textContent = "Failed to initialize 3D renderer: " + (err?.message || String(err));
+    });
+  </script>
+</body>
+</html>
