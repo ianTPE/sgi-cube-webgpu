@@ -125,8 +125,8 @@ export async function initSGICubeApp() {
     autoRotate: false,
     showGuides: false,
     anaglyph: false,
-    materialKey: "indigo",
-    envIndex: 0,
+    materialKey: "chrome",
+    envIndex: 0, // set from envChoice once the maps are built
     profile: "round",
     outerSize: 1.0,
     insetRatio: 4 / 6,
@@ -159,6 +159,9 @@ export async function initSGICubeApp() {
   scene.backgroundNode = createBackdropNode();
 
   const envs = buildEnvironmentLibrary(renderer);
+  const envIndexOf = (id) => envs.findIndex((env) => env.id === id);
+  const envChoice = { chrome: envIndexOf("studio"), other: envIndexOf("sgi") };
+  state.envIndex = envChoice.chrome;
   scene.environment = envs[state.envIndex].texture;
 
   const keyLight = new THREE.DirectionalLight(0xf6f9ff, 1.45);
@@ -658,21 +661,14 @@ export async function initSGICubeApp() {
     scene.environment = envs[index].texture;
   };
 
-  // Mirror chrome only looks like chrome with the horizon map, so picking it brings that map
-  // along; leaving it restores the previous map unless the user has changed it meanwhile.
-  const chromeEnvIndex = envs.findIndex((env) => env.id === "chrome93");
-  let envBeforeChrome = null;
+  // Mirror chrome and the other materials each remember their own environment map, so
+  // switching materials brings the matching map along. E changes the one in use.
+  const envGroup = () => (state.materialKey === "chrome" ? "chrome" : "other");
 
   const selectMaterial = (key) => {
-    if (key === "chrome" && state.materialKey !== "chrome") {
-      envBeforeChrome = state.envIndex;
-      setEnvironment(chromeEnvIndex);
-    } else if (key !== "chrome" && envBeforeChrome !== null) {
-      setEnvironment(envBeforeChrome);
-      envBeforeChrome = null;
-    }
     state.materialKey = key;
     cubeMesh.material = materials[key];
+    setEnvironment(envChoice[envGroup()]);
     syncUIState();
   };
 
@@ -681,8 +677,8 @@ export async function initSGICubeApp() {
   }
 
   const cycleEnv = () => {
-    envBeforeChrome = null; // the user's own choice stays when leaving chrome
     setEnvironment((state.envIndex + 1) % envs.length);
+    envChoice[envGroup()] = state.envIndex;
     syncUIState();
   };
   $("btn-env").addEventListener("click", cycleEnv);

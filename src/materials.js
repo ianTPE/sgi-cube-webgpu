@@ -180,7 +180,7 @@ export function createTSLMaterialSuite() {
     return vec4(output.rgb.mul(scale), output.a);
   })();
 
-  // 1. SGI Indigo2 / Crimson Iridescent Metallic (Default)
+  // 1. SGI Indigo2 / Crimson Iridescent Metallic
   const fresnelNode = Fn(() => {
     const ndv = saturate(dot(normalView, positionViewDirection));
     return pow(float(1.0).sub(ndv), 2.4);
@@ -209,7 +209,7 @@ export function createTSLMaterialSuite() {
     return vec3(0.14, 0.72, 0.82).mul(wave.mul(0.55));
   })();
 
-  // 2. Pure Mirror Chrome (1993 OpenGL Demo Homage)
+  // 2. Pure Mirror Chrome (1993 OpenGL Demo Homage, default)
   const chromeMat = new THREE.MeshPhysicalNodeMaterial({
     metalness: 1.0,
     roughness: 0.045,
