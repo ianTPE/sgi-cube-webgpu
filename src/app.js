@@ -176,6 +176,15 @@ export async function initSGICubeApp() {
   fillLight.position.set(-3.0, 4.0, 6.0);
   scene.add(fillLight);
 
+  // Mirror chrome shows the tinted lights as stray violet and cyan specks, so it does without
+  const tintedLights = [rimLight, fillLight].map((light) => ({ light, intensity: light.intensity }));
+  const lightForMaterial = (key) => {
+    for (const { light, intensity } of tintedLights) {
+      light.intensity = key === "chrome" ? 0 : intensity;
+    }
+  };
+  lightForMaterial(state.materialKey);
+
   // 3. Cameras (Perspective + Orthographic kept strictly in visual height sync)
   const aspect = window.innerWidth / Math.max(1, window.innerHeight);
   const perspCamera = new THREE.PerspectiveCamera(BASE_FOV, aspect, 0.1, 600);
@@ -668,6 +677,7 @@ export async function initSGICubeApp() {
   const selectMaterial = (key) => {
     state.materialKey = key;
     cubeMesh.material = materials[key];
+    lightForMaterial(key);
     setEnvironment(envChoice[envGroup()]);
     syncUIState();
   };
