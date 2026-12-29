@@ -653,17 +653,36 @@ export async function initSGICubeApp() {
     syncUIState();
   });
 
+  const setEnvironment = (index) => {
+    state.envIndex = index;
+    scene.environment = envs[index].texture;
+  };
+
+  // Mirror chrome only looks like chrome with the horizon map, so picking it brings that map
+  // along; leaving it restores the previous map unless the user has changed it meanwhile.
+  const chromeEnvIndex = envs.findIndex((env) => env.id === "chrome93");
+  let envBeforeChrome = null;
+
+  const selectMaterial = (key) => {
+    if (key === "chrome" && state.materialKey !== "chrome") {
+      envBeforeChrome = state.envIndex;
+      setEnvironment(chromeEnvIndex);
+    } else if (key !== "chrome" && envBeforeChrome !== null) {
+      setEnvironment(envBeforeChrome);
+      envBeforeChrome = null;
+    }
+    state.materialKey = key;
+    cubeMesh.material = materials[key];
+    syncUIState();
+  };
+
   for (const key of ["indigo", "chrome", "anatomy", "blueprint"]) {
-    $(`mat-${key}`).addEventListener("click", () => {
-      state.materialKey = key;
-      cubeMesh.material = materials[key];
-      syncUIState();
-    });
+    $(`mat-${key}`).addEventListener("click", () => selectMaterial(key));
   }
 
   const cycleEnv = () => {
-    state.envIndex = (state.envIndex + 1) % envs.length;
-    scene.environment = envs[state.envIndex].texture;
+    envBeforeChrome = null; // the user's own choice stays when leaving chrome
+    setEnvironment((state.envIndex + 1) % envs.length);
     syncUIState();
   };
   $("btn-env").addEventListener("click", cycleEnv);
@@ -775,9 +794,7 @@ export async function initSGICubeApp() {
       toggleTrace();
     } else if (["1", "2", "3", "4"].includes(k)) {
       const keys = ["indigo", "chrome", "anatomy", "blueprint"];
-      state.materialKey = keys[Number(k) - 1];
-      cubeMesh.material = materials[state.materialKey];
-      syncUIState();
+      selectMaterial(keys[Number(k) - 1]);
     }
   });
 

@@ -63,6 +63,14 @@ function createEquirectEnvTexture(painter, width = 512, height = 256) {
   return tex;
 }
 
+/** Two low side fills with a darker gap between them, so shaded pipes still read as round. */
+function lowSideFill(dx, dy, dz) {
+  return (
+    Math.pow(Math.max(0, dx * 0.85 - dy * 0.35 - dz * 0.4), 3) +
+    Math.pow(Math.max(0, -dx * 0.4 - dy * 0.35 + dz * 0.85), 3)
+  );
+}
+
 /**
  * Generates 3 switchable PMREM environment maps (homage to Martin Steen's `E` key):
  * 0: Studio Softbox (RoomEnvironment)
@@ -86,10 +94,7 @@ export function buildEnvironmentLibrary(renderer) {
     // Overhead studio softbox strips for crisp pipe highlights
     const strip1 = Math.pow(Math.max(0, dx * 0.55 + dy * 0.72 + dz * 0.42), 14);
     const strip2 = Math.pow(Math.max(0, -dx * 0.65 + dy * 0.55 - dz * 0.52), 18);
-    // Two low side fills with a darker gap between them, so shaded pipes still read as round
-    const fill =
-      Math.pow(Math.max(0, dx * 0.85 - dy * 0.35 - dz * 0.4), 3) +
-      Math.pow(Math.max(0, -dx * 0.4 - dy * 0.35 + dz * 0.85), 3);
+    const fill = lowSideFill(dx, dy, dz);
     const longitudeGrid = Math.pow(0.5 + 0.5 * Math.cos(u * Math.PI * 24), 16) * horizon;
 
     // The base level is what the shaded side of the pipes reflects: keep it well above black
@@ -102,17 +107,23 @@ export function buildEnvironmentLibrary(renderer) {
   sgiEquirect.dispose();
 
   // 2: Classic 90s Chrome Desert / Copper Horizon
+  // Chrome needs contrast: blue sky fading to a white horizon, then a hard dark ground line
+  // that lifts toward the nadir, so the undersides stay readable.
+  const mixRGB = (from, to, t) => from.map((c, i) => c + (to[i] - c) * t);
   const sunsetEquirect = createEquirectEnvTexture((dx, dy, dz) => {
-    const horizon = Math.exp(-Math.pow((dy - 0.03) * 6.0, 2));
-    const sky = Math.max(0, dy);
-    const ground = Math.max(0, -dy);
+    const sky = mixRGB([0.97, 0.97, 1.0], [0.16, 0.34, 0.68], Math.pow(Math.max(0, dy), 0.55));
+    const ground = mixRGB([0.13, 0.1, 0.1], [0.44, 0.39, 0.37], Math.pow(Math.max(0, -dy), 0.7));
+    const base = mixRGB(ground, sky, THREE.MathUtils.smoothstep(dy, -0.025, 0.015));
+
     const sun = Math.pow(Math.max(0, dx * 0.6 + dy * 0.35 + dz * 0.72), 28);
     const rim = Math.pow(Math.max(0, -dx * 0.7 + dy * 0.6 - dz * 0.38), 12);
-
-    const r = 0.40 + 0.12 * sky + 0.60 * horizon + 0.20 * ground + 1.0 * sun + 0.5 * rim;
-    const g = 0.36 + 0.24 * sky + 0.40 * horizon + 0.10 * ground + 0.92 * sun + 0.55 * rim;
-    const b = 0.40 + 0.46 * sky + 0.16 * horizon + 0.04 * ground + 0.78 * sun + 0.72 * rim;
-    return [r, g, b];
+    // Low side reflectors on either side of the ground keep vertical pipes round
+    const fill = dy < 0 ? lowSideFill(dx, dy, dz) : 0;
+    return [
+      base[0] + 0.5 * sun + 0.4 * rim + 0.5 * fill,
+      base[1] + 0.46 * sun + 0.44 * rim + 0.5 * fill,
+      base[2] + 0.4 * sun + 0.5 * rim + 0.52 * fill,
+    ];
   });
   const sunsetRT = pmrem.fromEquirectangular(sunsetEquirect);
   sunsetEquirect.dispose();
