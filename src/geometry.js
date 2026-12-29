@@ -11,8 +11,10 @@ import * as THREE from "three/webgpu";
  * Clearance invariant:
  *   With outer centerline half-extent B and inner inset extent A (classic ratio A/B = 2/3):
  *   - Shortest straight segment length = 2A
- *   - Closest non-adjacent centerline separation in 3D AND in (1,1,1) orthographic
- *     isometric projection = (B - A) * sqrt(2).
+ *   - Closest non-adjacent centerline separation in 3D = (B - A) * sqrt(2).
+ *   - In the (1,1,1) orthographic projection the side-by-side parallel pipes that flank
+ *     the six visible channels keep that same spacing. Other pipes do overlap there:
+ *     the rear ones pass behind the front ones.
  *   For B = 1.0, A = 2/3, (B - A) * sqrt(2) ≈ 0.4714 > 2 * r (2 * 1/6 = 0.3333),
  *   producing both non-self-intersecting 3D geometry and the signature negative-space
  *   channels of the flat hexagonal flower / Necker cube illusion.
@@ -105,6 +107,9 @@ export function buildCenterlineFrames({
   const frames = [];
   let totalArc = 0;
 
+  // Arc length at each segment boundary (the middle of an elbow). bounds[i] starts segment i.
+  const bounds = [0];
+
   const pushFrame = (pos, tangent, normal, segIndex, isElbow) => {
     const t = tangent.clone().normalize();
     const n = normal.clone().addScaledVector(t, -normal.dot(t)).normalize();
@@ -156,6 +161,7 @@ export function buildCenterlineFrames({
     const outProj = nCurr.dot(uOut);
     const nPerp = nCurr.clone().addScaledVector(uOut, -outProj);
 
+    const elbowStartArc = totalArc;
     const eSteps = Math.max(2, elbowSubdivs);
     for (let e = 1; e <= eSteps; e++) {
       const theta = (e / eSteps) * (Math.PI * 0.5);
@@ -181,17 +187,69 @@ export function buildCenterlineFrames({
       pushFrame(pos, tangent, normal, segTag, true);
     }
 
+    bounds.push((elbowStartArc + totalArc) * 0.5);
+
     // Update nCurr exiting elbow into segment (i + 1)
     nCurr = nPerp.clone().addScaledVector(uIn, -outProj).normalize();
   }
 
-  // Normalize arc fraction u in [0, 1]
+  // The loop starts just after the 18 -> 1 elbow, so segment 0 began half an elbow earlier
+  // and the last half elbow already belongs to segment 0 again.
   const loopLen = Math.max(totalArc, 1e-6);
-  for (const f of frames) {
-    f.u = f.arc / loopLen;
-  }
+  bounds[0] = bounds[N] - loopLen;
+  bounds.push(bounds[1] + loopLen);
 
-  return { frames, corners, totalLength: loopLen, actualBendRadius: R, A, B };
+  const data = { frames, corners, bounds, totalLength: loopLen, actualBendRadius: R, A, B };
+  for (const f of frames) locateOnLoop(f, data);
+  return data;
+}
+
+/**
+ * Fills in where a frame sits on the loop, from its arc length:
+ *  - u: arc fraction 0..1
+ *  - strokeIndex: 0..17, the segment being drawn (stays 17 until the loop closes)
+ *  - segCoord: continuous segment coordinate; integers fall exactly on segment boundaries
+ */
+function locateOnLoop(frame, { bounds, totalLength }) {
+  let k = 0;
+  while (k < bounds.length - 2 && frame.arc > bounds[k + 1] + 1e-9) k++;
+  frame.u = frame.arc / totalLength;
+  frame.strokeIndex = Math.min(k, bounds.length - 3);
+  frame.segCoord = k + (frame.arc - bounds[k]) / (bounds[k + 1] - bounds[k]);
+  return frame;
+}
+
+/**
+ * Returns the rings to draw up to `progress` of the loop's real length, ending in an
+ * interpolated frame so the tip moves at constant speed through straights and elbows alike.
+ */
+function framesUpTo(data, progress) {
+  const { frames, totalLength } = data;
+  const targetArc = progress * totalLength;
+  let last = 0;
+  while (last < frames.length - 2 && frames[last + 1].arc <= targetArc) last++;
+
+  const a = frames[last];
+  const b = frames[last + 1];
+  const alpha = THREE.MathUtils.clamp((targetArc - a.arc) / (b.arc - a.arc), 0, 1);
+  const rings = frames.slice(0, last + 1);
+  if (last > 0 && alpha < 1e-4) return rings;
+
+  const nearest = alpha > 0.5 ? b : a;
+  rings.push(
+    locateOnLoop(
+      {
+        ...nearest,
+        pos: a.pos.clone().lerp(b.pos, alpha),
+        t: a.t.clone().lerp(b.t, alpha).normalize(),
+        n: a.n.clone().lerp(b.n, alpha).normalize(),
+        b: a.b.clone().lerp(b.b, alpha).normalize(),
+        arc: targetArc,
+      },
+      data
+    )
+  );
+  return rings;
 }
 
 /**
@@ -264,14 +322,12 @@ export function buildSGITubeGeometry({
     elbowSubdivs,
   });
 
-  const { frames } = data;
-  const totalRings = frames.length; // frames[0] and frames[totalRings - 1] coincide at seam!
   const clampedProgress = THREE.MathUtils.clamp(drawProgress, 0.004, 1.0);
   const isClosed = clampedProgress >= 0.9995;
 
-  const activeRingCount = isClosed
-    ? totalRings
-    : Math.max(2, Math.round(clampedProgress * (totalRings - 1)) + 1);
+  // When closed, the first and last frames coincide at the seam
+  const frames = isClosed ? data.frames : framesUpTo(data, clampedProgress);
+  const activeRingCount = frames.length;
 
   const prof = buildProfileTable(profile, tubeRadius, radialSegments);
   const ringStride = radialSegments + 1;
@@ -279,12 +335,11 @@ export function buildSGITubeGeometry({
   const positions = [];
   const normals = [];
   const uvs = [];
-  const segAttrs = []; // vec2(segIndex / 18, motifIndex / 6)
+  const segAttrs = []; // vec2(segCoord, motifIndex / 6)
   const indices = [];
 
   for (let i = 0; i < activeRingCount; i++) {
     const f = frames[i];
-    const segNorm = f.segIndex / 18;
     const motifNorm = f.motifIndex / 6;
 
     for (let j = 0; j < ringStride; j++) {
@@ -300,7 +355,7 @@ export function buildSGITubeGeometry({
       positions.push(px, py, pz);
       normals.push(nx, ny, nz);
       uvs.push(f.u, pt.v);
-      segAttrs.push(segNorm, motifNorm);
+      segAttrs.push(f.segCoord, motifNorm);
     }
   }
 
@@ -323,13 +378,12 @@ export function buildSGITubeGeometry({
     const addCap = (frame, isStart) => {
       const centerIdx = positions.length / 3;
       const sign = isStart ? -1 : 1;
-      const segNorm = frame.segIndex / 18;
       const motifNorm = frame.motifIndex / 6;
 
       positions.push(frame.pos.x, frame.pos.y, frame.pos.z);
       normals.push(sign * frame.t.x, sign * frame.t.y, sign * frame.t.z);
       uvs.push(frame.u, 0.5);
-      segAttrs.push(segNorm, motifNorm);
+      segAttrs.push(frame.segCoord, motifNorm);
 
       const rimStart = positions.length / 3;
       for (let j = 0; j < ringStride; j++) {
@@ -341,7 +395,7 @@ export function buildSGITubeGeometry({
         );
         normals.push(sign * frame.t.x, sign * frame.t.y, sign * frame.t.z);
         uvs.push(frame.u, pt.v);
-        segAttrs.push(segNorm, motifNorm);
+        segAttrs.push(frame.segCoord, motifNorm);
       }
 
       for (let j = 0; j < radialSegments; j++) {
@@ -371,7 +425,7 @@ export function buildSGITubeGeometry({
     geometry,
     tipFrame,
     isClosed,
-    activeSegment: isClosed ? 18 : Math.min(18, Math.floor(clampedProgress * 18) + 1),
+    activeSegment: isClosed ? 18 : tipFrame.strokeIndex + 1,
     meta: data,
   };
 }

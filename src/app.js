@@ -8,6 +8,7 @@ import {
 } from "./geometry.js";
 import {
   buildEnvironmentLibrary,
+  createBackdropNode,
   createTSLMaterialSuite,
 } from "./materials.js";
 
@@ -17,7 +18,9 @@ const I18N = {
     title: "一筆畫 18 段立體方塊",
     subtitle: "在三維空間走完立方體六個面的單一封閉管線；對齊 (1,1,1) 正交等角視角即化為平面六角花瓣錯覺。",
     snapBtn: "✦ 對齊等角花瓣錯覺 (I)",
-    freeBtn: "↻ 恢復 3D 自由翻轉 (R)",
+    freeBtn: "↻ 轉成 3D (R)",
+    pauseBtn: "⏸ 暫停翻轉 (R)",
+    spinBtn: "▶ 繼續翻轉 (R)",
     projSection: "視角與投影 (Projection)",
     projPersp: "透視 3D",
     projOrtho: "正交等角",
@@ -47,6 +50,7 @@ const I18N = {
     panelShow: "展開控制",
     viewLocked: "已鎖定 (1,1,1) 正交等角錯覺視角 — 拖曳畫面可微幅偏轉看穿 3D 深度",
     viewFree: "3D 自由視角 — 拖曳旋轉、滾輪縮放，按 [I] 瞬間卡入平面六角花瓣",
+    viewFreeTouch: "3D 自由視角 — 單指旋轉、雙指縮放，點下方按鈕即可卡入平面六角花瓣",
     faces: ["+X 面", "-Y 面", "+Z 面", "-X 面", "+Y 面", "-Z 面"],
     keysHint: "[I] 等角錯覺  [Space] 一筆畫  [R] 翻轉  [E] 環境光  [A] 紅藍 3D  [G] 幾何骨架",
     trademark:
@@ -57,7 +61,9 @@ const I18N = {
     title: "18-Segment Single-Stroke Cube",
     subtitle: "One continuous closed 3D pipe traversing all six cube faces; along the (1,1,1) orthographic axis it locks into a flat hexagonal flower.",
     snapBtn: "✦ Snap to Isometric Illusion (I)",
-    freeBtn: "↻ Resume 3D Tumbling (R)",
+    freeBtn: "↻ Turn into 3D (R)",
+    pauseBtn: "⏸ Pause Tumbling (R)",
+    spinBtn: "▶ Resume Tumbling (R)",
     projSection: "Camera & Projection",
     projPersp: "Perspective 3D",
     projOrtho: "Orthographic",
@@ -87,6 +93,7 @@ const I18N = {
     panelShow: "Controls",
     viewLocked: "Aligned to (1,1,1) Orthographic Illusion — drag slightly to break the 2D flower into 3D",
     viewFree: "3D Free Orbit — drag to orbit, scroll to zoom, press [I] to snap into the hexagonal flower",
+    viewFreeTouch: "3D Free Orbit — drag to orbit, pinch to zoom, tap the button below to snap into the hexagonal flower",
     faces: FACE_LABELS,
     keysHint: "[I] Isometric  [Space] Trace 1→18  [R] Rotate  [E] Env Map  [A] Anaglyph  [G] Guides",
     trademark:
@@ -98,16 +105,24 @@ const BASE_FOV = 38;
 const MIN_DOLLY_FOV = 1.25;
 const BASE_VIEW_HEIGHT = 4.65;
 const ISO_DIR = new THREE.Vector3(1, 1, 1).normalize();
+const INTRO_HOLD_MS = 2000;
+const DEFAULT_PULSE = 0.35;
 
 export async function initSGICubeApp() {
   const canvas = document.getElementById("scene");
   const backendBadge = document.getElementById("backend-badge");
 
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  // Touch-only devices have no keyboard, so they get no shortcut hints
+  const touchOnly = window.matchMedia("(hover: none) and (pointer: coarse)");
+
   const state = {
     lang: (navigator.language || "zh").toLowerCase().startsWith("zh") ? "zh" : "en",
-    projection: "perspective", // "perspective" | "orthographic"
-    isometricAligned: false,
-    autoRotate: true,
+    // Open on the flat emblem; the intro then turns it into the tumbling 3D view
+    projection: "orthographic", // "perspective" | "orthographic"
+    isometricAligned: true,
+    snapReleased: false, // dragged away from the snapped view, still orthographic
+    autoRotate: false,
     showGuides: false,
     anaglyph: false,
     materialKey: "indigo",
@@ -141,7 +156,7 @@ export async function initSGICubeApp() {
 
   // 2. Scene, Studio Lighting & Procedural Environment Maps
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x090d14);
+  scene.backgroundNode = createBackdropNode();
 
   const envs = buildEnvironmentLibrary(renderer);
   scene.environment = envs[state.envIndex].texture;
@@ -150,7 +165,7 @@ export async function initSGICubeApp() {
   keyLight.position.set(4.5, 7.0, 5.5);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0x52e5ff, 0.85);
+  const rimLight = new THREE.DirectionalLight(0x52e5ff, 0.25);
   rimLight.position.set(-6.0, -3.5, -4.5);
   scene.add(rimLight);
 
@@ -184,7 +199,6 @@ export async function initSGICubeApp() {
     orthoCamera.updateProjectionMatrix();
   };
 
-  // Start slightly off-isometric so the opening 3D silhouette is immediately rich and clear
   const initDist = distanceForFov(getResponsiveHeight(state.viewHeight), BASE_FOV);
   perspCamera.position.set(0.66, 0.52, 0.84).normalize().multiplyScalar(initDist);
   perspCamera.lookAt(0, 0, 0);
@@ -192,7 +206,7 @@ export async function initSGICubeApp() {
   orthoCamera.position.copy(ISO_DIR).multiplyScalar(14);
   orthoCamera.lookAt(0, 0, 0);
 
-  let activeCamera = perspCamera;
+  let activeCamera = orthoCamera;
 
   const controls = new OrbitControls(activeCamera, canvas);
   controls.enableDamping = true;
@@ -206,6 +220,7 @@ export async function initSGICubeApp() {
   scene.add(cubeGroup);
 
   const { uPulse, materials } = createTSLMaterialSuite();
+  uPulse.value = reducedMotion.matches ? 0 : DEFAULT_PULSE;
 
   let tubeBuild = buildSGITubeGeometry({
     outerSize: state.outerSize,
@@ -315,6 +330,7 @@ export async function initSGICubeApp() {
     }
 
     state.projection = mode;
+    state.snapReleased = false;
     controls.object = activeCamera;
     controls.target.set(0, 0, 0);
     controls.update();
@@ -347,7 +363,7 @@ export async function initSGICubeApp() {
 
     glide = {
       t0: performance.now(),
-      duration: 760,
+      duration: reducedMotion.matches ? 0 : 760,
       startDir,
       endDir: ISO_DIR.clone(),
       startUp,
@@ -360,6 +376,7 @@ export async function initSGICubeApp() {
     };
 
     state.isometricAligned = true;
+    state.snapReleased = false;
     state.projection = "orthographic";
     syncUIState();
   };
@@ -388,7 +405,7 @@ export async function initSGICubeApp() {
     const obliqueDir = new THREE.Vector3(0.68, 0.50, 0.86).normalize();
     glide = {
       t0: performance.now(),
-      duration: 620,
+      duration: reducedMotion.matches ? 0 : 620,
       startDir,
       endDir: startDir.distanceTo(ISO_DIR) < 0.08 ? obliqueDir : startDir,
       startUp,
@@ -401,20 +418,50 @@ export async function initSGICubeApp() {
     };
 
     state.isometricAligned = false;
+    state.snapReleased = false;
     state.projection = "perspective";
-    state.autoRotate = true;
+    state.autoRotate = !reducedMotion.matches;
     syncUIState();
+  };
+
+  // R key and the on-screen button: leave the flat emblem, otherwise pause / resume tumbling
+  const toggleTumbling = () => {
+    if (state.isometricAligned || state.snapReleased) {
+      resumeFree3D();
+    } else {
+      state.autoRotate = !state.autoRotate;
+      syncUIState();
+    }
   };
 
   controls.addEventListener("start", () => {
     if (glide) {
+      // Grabbed mid-glide: settle on the normal 3D lens at the same apparent size, otherwise
+      // the camera would stay stuck at whatever field of view the glide had reached
       glide = null;
-    }
-    if (state.isometricAligned) {
+      captureCurrentBaseHeight();
+      perspCamera.fov = BASE_FOV;
+      perspCamera.updateProjectionMatrix();
+      perspCamera.position.setLength(distanceForFov(getResponsiveHeight(state.viewHeight), BASE_FOV));
+      state.projection = "perspective";
       state.isometricAligned = false;
+      syncUIState();
+    } else if (state.isometricAligned) {
+      state.isometricAligned = false;
+      state.snapReleased = true;
       syncUIState();
     }
   });
+
+  // Opening: hold the flat emblem for a moment, then turn it into 3D. Any input cancels it.
+  let introPending = !reducedMotion.matches;
+  let introHeld = 0;
+  const cancelIntro = () => {
+    introPending = false;
+  };
+  for (const type of ["pointerdown", "wheel", "keydown"]) {
+    window.addEventListener(type, cancelIntro, { capture: true, passive: true, once: true });
+  }
 
   // 6. Anaglyph 3D Stereo RenderPipeline (TSL AnaglyphPassNode, homage to Martin Steen's `A` key)
   let anaglyphPipeline = null;
@@ -489,15 +536,22 @@ export async function initSGICubeApp() {
 
   const syncUIState = () => {
     const dict = I18N[state.lang];
+    const keyed = (text) => (touchOnly.matches ? text.replace(/ \([A-Z]\)$/, "") : text);
 
     document.documentElement.lang = state.lang === "zh" ? "zh-Hant" : "en";
     $("ui-kicker").textContent = dict.kicker;
     $("ui-title").textContent = dict.title;
     $("ui-subtitle").textContent = dict.subtitle;
 
-    $("btn-snap").textContent = dict.snapBtn;
+    $("btn-snap").textContent = keyed(dict.snapBtn);
     $("btn-snap").dataset.active = state.isometricAligned ? "true" : "false";
-    $("btn-free").textContent = dict.freeBtn;
+    $("btn-free").textContent = keyed(
+      state.isometricAligned || state.snapReleased
+        ? dict.freeBtn
+        : state.autoRotate
+          ? dict.pauseBtn
+          : dict.spinBtn
+    );
 
     $("sec-proj").textContent = dict.projSection;
     $("btn-persp").textContent = dict.projPersp;
@@ -519,7 +573,7 @@ export async function initSGICubeApp() {
       $(`mat-${key}`).dataset.active = state.materialKey === key ? "true" : "false";
     }
 
-    $("lbl-env").textContent = dict.envLabel;
+    $("lbl-env").textContent = keyed(dict.envLabel);
     const envObj = envs[state.envIndex];
     $("btn-env").textContent = state.lang === "zh" ? envObj.labelZh : envObj.labelEn;
 
@@ -544,11 +598,11 @@ export async function initSGICubeApp() {
     $("btn-reset-geo").textContent = dict.resetGeo;
 
     $("sec-toggles").textContent = dict.togglesSection;
-    $("lbl-rotate").textContent = dict.togRotate;
+    $("lbl-rotate").textContent = keyed(dict.togRotate);
     $("chk-rotate").checked = state.autoRotate;
-    $("lbl-guides").textContent = dict.togGuides;
+    $("lbl-guides").textContent = keyed(dict.togGuides);
     $("chk-guides").checked = state.showGuides;
-    $("lbl-anaglyph").textContent = dict.togAnaglyph;
+    $("lbl-anaglyph").textContent = keyed(dict.togAnaglyph);
     $("chk-anaglyph").checked = state.anaglyph;
 
     const panel = $("control-panel");
@@ -556,7 +610,11 @@ export async function initSGICubeApp() {
     $("btn-collapse").textContent = collapsed ? dict.panelShow : dict.panelHide;
 
     $("btn-lang").textContent = state.lang === "zh" ? "EN" : "繁中";
-    $("view-status").textContent = state.isometricAligned ? dict.viewLocked : dict.viewFree;
+    $("view-status").textContent = state.isometricAligned
+      ? dict.viewLocked
+      : touchOnly.matches
+        ? dict.viewFreeTouch
+        : dict.viewFree;
     $("view-status").dataset.locked = state.isometricAligned ? "true" : "false";
     $("keys-hint").textContent = dict.keysHint;
     $("trademark-note").textContent = dict.trademark;
@@ -564,7 +622,7 @@ export async function initSGICubeApp() {
 
   // Event listeners
   $("btn-snap").addEventListener("click", () => snapToIsometricIllusion());
-  $("btn-free").addEventListener("click", () => resumeFree3D());
+  $("btn-free").addEventListener("click", toggleTumbling);
 
   $("btn-persp").addEventListener("click", () => {
     glide = null;
@@ -645,7 +703,7 @@ export async function initSGICubeApp() {
     state.profile = "round";
     state.drawProgress = 1.0;
     state.tracing = false;
-    uPulse.value = 0.35;
+    uPulse.value = DEFAULT_PULSE;
     rebuildGeometry(true);
     syncUIState();
   });
@@ -681,8 +739,13 @@ export async function initSGICubeApp() {
   });
 
   // Keyboard shortcuts (homage to Martin Steen's SGI Demo: E, A, R + I, G, Space, 1-4)
+  // A control keeps focus after a mouse click. Letters and digits still work as shortcuts
+  // there; Space only belongs to the control when it was reached with the keyboard.
+  let focusedByPointer = false;
+  window.addEventListener("pointerdown", () => (focusedByPointer = true), true);
+
   window.addEventListener("keydown", (e) => {
-    if (e.target && ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+    if (e.key === "Tab") focusedByPointer = false;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
     const k = e.key.toLowerCase();
@@ -691,12 +754,7 @@ export async function initSGICubeApp() {
       snapToIsometricIllusion();
     } else if (k === "r") {
       e.preventDefault();
-      if (state.isometricAligned) {
-        resumeFree3D();
-      } else {
-        state.autoRotate = !state.autoRotate;
-        syncUIState();
-      }
+      toggleTumbling();
     } else if (k === "e") {
       e.preventDefault();
       cycleEnv();
@@ -710,7 +768,10 @@ export async function initSGICubeApp() {
       guidesGroup.visible = state.showGuides;
       syncUIState();
     } else if (e.code === "Space") {
+      const control = document.activeElement?.closest("button, input");
+      if (control && !focusedByPointer) return;
       e.preventDefault();
+      control?.blur(); // or the browser also clicks the control when Space is released
       toggleTrace();
     } else if (["1", "2", "3", "4"].includes(k)) {
       const keys = ["indigo", "chrome", "anatomy", "blueprint"];
@@ -733,10 +794,14 @@ export async function initSGICubeApp() {
     invalidateAnaglyph();
   });
 
-  // Collapse drawer automatically on narrow phone screens so the 3D cube shines first
-  if (window.innerWidth < 720) {
-    $("control-panel").dataset.collapsed = "true";
-  }
+  reducedMotion.addEventListener("change", (e) => {
+    if (!e.matches) return;
+    cancelIntro();
+    state.autoRotate = false;
+    uPulse.value = 0;
+    syncUIState();
+  });
+  touchOnly.addEventListener("change", () => syncUIState());
 
   syncUIState();
 
@@ -750,9 +815,18 @@ export async function initSGICubeApp() {
     const dt = Math.min(0.05, Math.max(0.0001, (now - prevTime) * 0.001));
     prevTime = now;
 
+    if (introPending) {
+      // dt is capped per frame, so the shader-compile stall on load doesn't eat the hold
+      introHeld += dt * 1000;
+      if (introHeld >= INTRO_HOLD_MS) {
+        introPending = false;
+        resumeFree3D();
+      }
+    }
+
     // Handle active dolly-zoom camera glide
     if (glide) {
-      const rawT = (now - glide.t0) / glide.duration;
+      const rawT = glide.duration > 0 ? (now - glide.t0) / glide.duration : 1;
       const t = Math.min(1, Math.max(0, rawT));
       const k = easeInOutCubic(t);
 

@@ -17,6 +17,7 @@
       --accent-2: #7a6cff;
       --btn-bg: rgba(27, 37, 54, 0.85);
       --btn-hover: rgba(42, 57, 82, 0.95);
+      --topbar-height: 48px;
     }
 
     * { box-sizing: border-box; }
@@ -26,16 +27,17 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: radial-gradient(circle at 50% 45%, #131c2e 0%, #090d14 72%);
+      background: radial-gradient(circle at 50% 48%, #2a3552 0%, #0d121e 78%);
       color: var(--fg);
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
       -webkit-font-smoothing: antialiased;
     }
 
     canvas#scene {
-      display: block;
-      width: 100vw;
-      height: 100vh;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
       touch-action: none;
     }
 
@@ -119,7 +121,8 @@
       right: 16px;
       z-index: 20;
       width: min(330px, calc(100vw - 28px));
-      max-height: calc(100vh - 86px);
+      max-height: calc(100vh - 124px); /* stays above the quick actions */
+      max-height: calc(100dvh - 124px);
       display: flex;
       flex-direction: column;
       border-radius: 14px;
@@ -193,9 +196,6 @@
     }
 
     button.cta-snap {
-      width: 100%;
-      padding: 10px 12px;
-      font-size: 13.5px;
       background: linear-gradient(135deg, rgba(58, 198, 184, 0.28), rgba(108, 92, 245, 0.34));
       border-color: rgba(86, 235, 215, 0.55);
     }
@@ -275,6 +275,26 @@
       line-height: 1.5;
     }
 
+    /* Always-visible main actions (the control panel starts collapsed) */
+    nav.quick-actions {
+      position: fixed;
+      left: 50%;
+      bottom: 52px;
+      z-index: 15;
+      transform: translateX(-50%);
+      width: max-content;
+      max-width: calc(100vw - 24px);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+    nav.quick-actions button {
+      padding: 10px 16px;
+      font-size: 13.5px;
+      backdrop-filter: blur(10px);
+    }
+
     /* Bottom Footer: Shortcuts + Trademark Notice */
     footer.hud-footer {
       position: fixed;
@@ -306,7 +326,20 @@
       line-height: 1.35;
     }
 
+    /* Touch-only devices: finger-sized targets, no keyboard hints */
+    @media (hover: none) and (pointer: coarse) {
+      :root { --topbar-height: 65px; }
+      button, button.mini-btn, label.chk-row { min-block-size: 44px; min-inline-size: 44px; }
+      input[type="range"] { min-block-size: 32px; }
+      .keys-bar { display: none; }
+    }
+
     @media (max-width: 720px) {
+      /* Sit below the language / panel buttons instead of underneath them */
+      header.hud-brand {
+        top: calc(16px + var(--topbar-height) + 10px);
+        max-width: calc(100vw - 36px);
+      }
       header.hud-brand p,
       .keys-bar {
         display: none;
@@ -315,6 +348,13 @@
         text-align: left;
         font-size: 10px;
       }
+    }
+
+    /* Small phones: leave the space to the cube */
+    @media (max-width: 720px) and (max-height: 700px) {
+      .status-pill { display: none; }
+      nav.quick-actions button { padding-inline: 10px; font-size: 12.5px; }
+      header.hud-brand h1 { font-size: 18px; }
     }
   </style>
   <script type="importmap">
@@ -341,18 +381,13 @@
     <div id="view-status" class="status-pill"></div>
   </header>
 
-  <aside id="control-panel" data-collapsed="false" aria-label="3D Controls">
+  <aside id="control-panel" data-collapsed="true" aria-label="3D Controls">
     <div class="panel-topbar">
       <button id="btn-lang" class="mini-btn" type="button">EN</button>
       <button id="btn-collapse" class="mini-btn" type="button">收合面板</button>
     </div>
 
     <div class="panel-body">
-      <div class="stack-gap">
-        <button id="btn-snap" class="cta-snap" type="button">✦ Snap to Isometric Illusion (I)</button>
-        <button id="btn-free" type="button">↻ Resume 3D Tumbling (R)</button>
-      </div>
-
       <div>
         <div id="sec-proj" class="sec-title">Camera &amp; Projection</div>
         <div class="grid-2">
@@ -433,6 +468,11 @@
       </div>
     </div>
   </aside>
+
+  <nav class="quick-actions" aria-label="Main actions">
+    <button id="btn-snap" class="cta-snap" type="button">✦ Snap to Isometric Illusion (I)</button>
+    <button id="btn-free" type="button">↻ Turn into 3D (R)</button>
+  </nav>
 
   <div id="error-banner" role="alert"></div>
 

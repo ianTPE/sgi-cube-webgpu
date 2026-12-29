@@ -8,15 +8,21 @@ import {
   float,
   fract,
   mix,
+  exp,
+  max,
   normalView,
+  output,
   pow,
   positionViewDirection,
   saturate,
+  screenUV,
   smoothstep,
   time,
   uniform,
   uv,
+  vec2,
   vec3,
+  vec4,
 } from "three/tsl";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
@@ -80,11 +86,16 @@ export function buildEnvironmentLibrary(renderer) {
     // Overhead studio softbox strips for crisp pipe highlights
     const strip1 = Math.pow(Math.max(0, dx * 0.55 + dy * 0.72 + dz * 0.42), 14);
     const strip2 = Math.pow(Math.max(0, -dx * 0.65 + dy * 0.55 - dz * 0.52), 18);
+    // Two low side fills with a darker gap between them, so shaded pipes still read as round
+    const fill =
+      Math.pow(Math.max(0, dx * 0.85 - dy * 0.35 - dz * 0.4), 3) +
+      Math.pow(Math.max(0, -dx * 0.4 - dy * 0.35 + dz * 0.85), 3);
     const longitudeGrid = Math.pow(0.5 + 0.5 * Math.cos(u * Math.PI * 24), 16) * horizon;
 
-    const r = 0.06 + 0.22 * sky + 0.55 * horizon + 0.95 * strip1 + 0.45 * strip2 + 0.25 * longitudeGrid;
-    const g = 0.07 + 0.16 * sky + 0.78 * horizon + 0.95 * strip1 + 0.75 * strip2 + 0.55 * longitudeGrid + 0.06 * ground;
-    const b = 0.15 + 0.52 * sky + 0.95 * horizon + 1.0 * strip1 + 0.95 * strip2 + 0.65 * longitudeGrid + 0.14 * ground;
+    // The base level is what the shaded side of the pipes reflects: keep it well above black
+    const r = 0.36 + 0.10 * sky + 0.42 * horizon + 0.95 * strip1 + 0.45 * strip2 + 0.18 * longitudeGrid + 0.42 * fill;
+    const g = 0.36 + 0.08 * sky + 0.52 * horizon + 0.95 * strip1 + 0.75 * strip2 + 0.55 * longitudeGrid + 0.38 * fill;
+    const b = 0.50 + 0.26 * sky + 0.44 * horizon + 1.0 * strip1 + 0.95 * strip2 + 0.65 * longitudeGrid + 0.36 * fill;
     return [r, g, b];
   });
   const sgiRT = pmrem.fromEquirectangular(sgiEquirect);
@@ -98,9 +109,9 @@ export function buildEnvironmentLibrary(renderer) {
     const sun = Math.pow(Math.max(0, dx * 0.6 + dy * 0.35 + dz * 0.72), 28);
     const rim = Math.pow(Math.max(0, -dx * 0.7 + dy * 0.6 - dz * 0.38), 12);
 
-    const r = 0.12 + 0.25 * sky + 0.95 * horizon + 0.32 * ground + 1.0 * sun + 0.5 * rim;
-    const g = 0.10 + 0.38 * sky + 0.62 * horizon + 0.18 * ground + 0.92 * sun + 0.55 * rim;
-    const b = 0.14 + 0.68 * sky + 0.38 * horizon + 0.10 * ground + 0.78 * sun + 0.72 * rim;
+    const r = 0.40 + 0.12 * sky + 0.60 * horizon + 0.20 * ground + 1.0 * sun + 0.5 * rim;
+    const g = 0.36 + 0.24 * sky + 0.40 * horizon + 0.10 * ground + 0.92 * sun + 0.55 * rim;
+    const b = 0.40 + 0.46 * sky + 0.16 * horizon + 0.04 * ground + 0.78 * sun + 0.72 * rim;
     return [r, g, b];
   });
   const sunsetRT = pmrem.fromEquirectangular(sunsetEquirect);
@@ -113,6 +124,12 @@ export function buildEnvironmentLibrary(renderer) {
     { id: "studio", labelEn: "Neutral Softbox", labelZh: "純白柔光棚", texture: studioRT.texture },
     { id: "chrome93", labelEn: "1993 Horizon Chrome", labelZh: "90 年代鉻面地平線", texture: sunsetRT.texture },
   ];
+}
+
+/** Soft indigo studio backdrop, bright enough that the shaded side of the pipes stands out. */
+export function createBackdropNode() {
+  const d = screenUV.sub(vec2(0.5, 0.48)).length();
+  return mix(color(0x333d58), color(0x111622), smoothstep(0.0, 0.8, d));
 }
 
 /**
@@ -129,11 +146,28 @@ export function createTSLMaterialSuite() {
   const strokeWave = Fn(() => {
     const arcU = uv().x;
     const head = fract(time.mul(0.14));
-    // Shortest wrapped distance along the closed S^1 loop
-    const rawDiff = fract(arcU.sub(head).add(1.0));
-    const trail = smoothstep(0.18, 0.0, rawDiff);
-    return trail.mul(uPulse);
+    // Distance behind the moving head, wrapped around the closed loop (0 = at the head)
+    const behind = fract(head.sub(arcU).add(1.0));
+    const tail = pow(float(1.0).sub(smoothstep(0.0, 0.2, behind)), 1.6);
+    // Short ramp just ahead of the head, so the leading edge is soft as well
+    const lead = smoothstep(0.982, 1.0, behind);
+    // Fade toward the silhouette so the glow keeps the pipe looking round
+    const ndv = saturate(dot(normalView, positionViewDirection));
+    return max(tail, lead).mul(mix(float(0.25), float(1.0), ndv.mul(ndv))).mul(uPulse);
   });
+
+  // Rolls off very bright reflections before the 4x MSAA resolve. Without it, one HDR sample
+  // on a silhouette outweighs the other three and the edge turns into white stair-steps.
+  const softLimitOutput = Fn(() => {
+    const knee = 0.6;
+    const ceiling = 1.15;
+    const peak = max(max(output.r, output.g), max(output.b, 1e-4));
+    const rolled = float(knee).add(
+      float(ceiling - knee).mul(float(1.0).sub(exp(peak.sub(knee).negate().div(ceiling - knee))))
+    );
+    const scale = peak.greaterThan(knee).select(rolled.div(peak), float(1.0));
+    return vec4(output.rgb.mul(scale), output.a);
+  })();
 
   // 1. SGI Indigo2 / Crimson Iridescent Metallic (Default)
   const fresnelNode = Fn(() => {
@@ -202,7 +236,7 @@ export function createTSLMaterialSuite() {
     );
 
     // Subtle dark ring divider at each of the 18 segment boundaries
-    const segPhase = fract(uv().x.mul(18.0));
+    const segPhase = fract(segData.x);
     const tick = smoothstep(0.0, 0.045, segPhase).mul(smoothstep(1.0, 0.955, segPhase));
     return mix(vec3(0.08, 0.1, 0.14), pal, float(0.35).add(tick.mul(0.65)));
   })();
@@ -229,7 +263,7 @@ export function createTSLMaterialSuite() {
 
   blueprintMat.emissiveNode = Fn(() => {
     const f = fresnelNode();
-    const grid = smoothstep(0.92, 1.0, cos(uv().x.mul(18.0 * Math.PI * 2.0)));
+    const grid = smoothstep(0.92, 1.0, cos(attribute("aSegment", "vec2").x.mul(Math.PI * 2.0)));
     const wave = strokeWave();
     return vec3(0.12, 0.78, 0.88)
       .mul(f.mul(0.75).add(grid.mul(0.35)))
@@ -241,13 +275,13 @@ export function createTSLMaterialSuite() {
     return saturate(float(0.24).add(f.mul(0.68)));
   })();
 
-  return {
-    uPulse,
-    materials: {
-      indigo: indigoMat,
-      chrome: chromeMat,
-      anatomy: anatomyMat,
-      blueprint: blueprintMat,
-    },
+  const materials = {
+    indigo: indigoMat,
+    chrome: chromeMat,
+    anatomy: anatomyMat,
+    blueprint: blueprintMat,
   };
+  for (const mat of Object.values(materials)) mat.outputNode = softLimitOutput;
+
+  return { uPulse, materials };
 }

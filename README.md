@@ -1,6 +1,8 @@
-# 2612-sgi-cube-webgpu
+# sgi-cube-webgpu
 
 **English** · [繁體中文](README.zh-TW.md)
+
+**Live demo:** <https://iantpe.github.io/sgi-cube-webgpu/>
 
 An interactive, zero-build **Three.js + WebGPU (TSL)** recreation of **Scott Kim's 1982 18-segment single-stroke 3D cube** — the geometric sculpture and optical illusion famous from the golden era of 3D graphics workstations (1982–1999).
 
@@ -12,17 +14,18 @@ At first glance, the classic emblem looks like a flat 2D optical illusion — a 
 
 1. **A Single Closed 18-Segment Loop:** The centerline traces 3 orthogonal segments (a U-turn motif) on each of the cube's 6 faces ($6 \times 3 = 18$ straight segments connected by eighteen $90^\circ$ quarter-torus elbows) and closes back onto itself without knots or intersections.
 2. **$D_{3d}$ ($S_6$) Rotoinversion Symmetry & Zero Holonomy:** Two opposite corners of the bounding cube, $(-B, -B, -B)$ and $(+B, +B, +B)$, are left untouched and define the threefold optical axis $\langle 1, 1, 1 \rangle$. Parallel-transporting a Bishop frame around all 18 orthogonal $90^\circ$ turns yields **exact $0^\circ$ holonomy twist**, allowing both round pipes and cube-aligned chamfered square beams to close seamlessly.
-3. **Exact Clearance Theorem:** With outer centerline half-extent $B$ and inner inset coordinate $A$ (classic ratio $B : A : r = 6 : 4 : 1$), the minimum distance between non-adjacent centerlines in **both** 3D space and orthographic projection along $\langle 1, 1, 1 \rangle$ is:
+3. **Exact Clearance Theorem:** With outer centerline half-extent $B$ and inner inset coordinate $A$ (classic ratio $B : A : r = 6 : 4 : 1$), the minimum distance between non-adjacent centerlines in 3D space is:
    $$d_{\min} = (B - A)\sqrt{2}$$
-   For $B = 6, A = 4, r = 1$, $d_{\min} = 2\sqrt{2} \approx 2.828 > 2r = 2.0$, leaving a crisp negative-space channel of $2\sqrt{2} - 2 \approx 0.828$ that outlines the hexagonal flower petals.
+   For $B = 6, A = 4, r = 1$, $d_{\min} = 2\sqrt{2} \approx 2.828 > 2r = 2.0$, so the pipe never touches itself. In the orthographic projection along $\langle 1, 1, 1 \rangle$, the **side-by-side parallel pipes** keep that same spacing, leaving six crisp negative-space channels of width $2\sqrt{2} - 2 \approx 0.828$ that outline the hexagonal flower petals. Other pipes do overlap in that view: the rear ones pass behind the front ones.
 
 ---
 
 ## Features
 
 - **WebGPU + TSL (`Three.js Shading Language`)**: Built on `THREE.WebGPURenderer` (`three@0.188.0`) with automatic graceful fallback to WebGL 2 when WebGPU is unavailable.
+- **Opens on the Emblem:** Holds the flat $\langle 1, 1, 1 \rangle$ view for about 2 seconds, then turns into the tumbling 3D view. Any input cancels the intro. With "reduce motion" enabled in the system settings, it stays on the flat view and does not tumble.
 - **Dolly-Zoom Isometric Illusion Snap (`I`)**: Smoothly collapses perspective foreshortening (`38° → Orthographic`) while slerping the cube upright onto the $\langle 1, 1, 1 \rangle$ diagonal so the tumbling 3D pipe locks into the flat hexagonal flower right before your eyes.
-- **Single-Stroke Path Growth (`Space`)**: Animates or scrubs the continuous pipe from segment `1 / 18` to `18 / 18` to reveal how one unbroken path traverses all six cube faces.
+- **Single-Stroke Path Growth (`Space`)**: Animates (at constant speed along the real pipe length) or scrubs the continuous pipe from segment `1 / 18` to `18 / 18` to reveal how one unbroken path traverses all six cube faces.
 - **4 TSL Node Materials (`1`–`4`)**:
   1. **Indigo² Alloy** — Iridescent violet-teal anodized metallic shader with a traveling single-stroke TSL light pulse.
   2. **1993 Mirror Chrome** — Pure mirror environment reflection paying homage to classic IRIS GL / OpenGL workstation demos.
