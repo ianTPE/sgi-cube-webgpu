@@ -26,6 +26,7 @@
 - **從標誌展開的開場**：先停在 $\langle 1, 1, 1 \rangle$ 正面約 2 秒，再轉成 3D 翻轉；任何操作都會取消開場。若系統設定為「減少動態效果」，則停在正面、不自動翻轉。
 - **Dolly-Zoom 一鍵對齊等角花瓣錯覺（`I`）**：將立方體轉回正位，同時把鏡頭推至 $\langle 1, 1, 1 \rangle$ 對角線並將透視角平滑收斂至**正交投影（Orthographic）**，親眼看著立體翻轉的管線在螢幕上瞬間「卡」進平面六角花瓣。
 - **一筆畫動態生長拆解（`Space`）**：可自動播放或手動拖曳滑桿，依管線實際長度等速，從第 `1 / 18` 段一路生長到第 `18 / 18` 段閉合，一眼看懂一筆畫走完六個面的空間路徑。
+- **「Ideas in Motion」動畫（`M`）**：24 秒的短片，重新演繹同名的 SGI 工作站示範程式。一盞燈照著桌上的紙，立體標誌從紙上印的圖案突破而出，在繞行的燈光下翻轉；最後桌面淡出，只留下標誌與文字。`Space` 暫停，`Esc` 離開。系統開啟「減少動態效果」時，改以數張靜止畫面呈現。
 - **4 種 WebGPU TSL 節點材質（`1`–`4`）**：
   1. **Indigo² 靛青金屬** — 致敬 SGI Indigo² / Octane 機殼色澤，並帶有沿一筆畫路徑流動的 TSL 光脈衝。
   2. **90s 鏡面鉻反射** — 純鏡面環境貼圖反射，致敬當年 IRIS GL / OpenGL 即時硬體加速火力展示；**預設材質**，搭配「純白柔光棚」環境。鏡面鉻與其他材質會各自記住所用的環境貼圖，切換材質時自動跟著換。
@@ -55,6 +56,7 @@ python3 -m http.server 8000
 | `I` | 對齊 `(1, 1, 1)` 正交等角六角花瓣錯覺視角 |
 | `R` | 切換三軸自動翻轉（若處於等角鎖定則平滑返回 3D 透視翻轉） |
 | `Space` | 播放／暫停「第 1 → 18 段」一筆畫路徑生長動畫 |
+| `M` | 播放／離開「Ideas in Motion」動畫（`Space` 暫停、`Esc` 離開） |
 | `E` | 切換環境反射貼圖（Environment Mapping） |
 | `A` | 切換紅藍立體眼鏡模式（Anaglyph 3D） |
 | `G` | 顯示／隱藏外接立方體、18 轉折點骨架與 `(1, 1, 1)` 對角視軸 |
@@ -65,5 +67,6 @@ python3 -m http.server 8000
 ## 參考資料與商標聲明
 
 - 幾何與歷史參考：Scott Kim（1982）立體方塊設計，以及 [Martin Steen 的 OpenGL SGI Logo Demo](https://www.martin-steen.de/sgi/cube.html)。
+- 「Ideas in Motion」重新演繹約 1988 年的 SGI 示範程式，原作者據記載為 Thant Tessman，原版可在 [sgi-demos](https://sgi-demos.org/sgi-demos/demos/ideas/web/) 執行。故事流程依照原版，模型、燈光、運鏡與程式碼則全部重新製作，未包含任何原始碼或原始資料。書法字體為 Toshi Omagari 的 [Tangerine](https://fontsource.org/fonts/tangerine)（SIL Open Font License），由 jsDelivr 載入。
 - **商標聲明**：*SGI 與 SGI 方塊標誌為 Silicon Graphics, Inc. / Hewlett Packard Enterprise 之商標／歷史標誌。本儲存庫為獨立之電腦圖學與三維幾何教育展示專案，所有網格與環境貼圖皆由數學公式程序化即時生成。*
 - 本專案程式碼以 [MIT License](LICENSE) 釋出。

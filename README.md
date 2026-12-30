@@ -26,6 +26,7 @@ At first glance, the classic emblem looks like a flat 2D optical illusion — a 
 - **Opens on the Emblem:** Holds the flat $\langle 1, 1, 1 \rangle$ view for about 2 seconds, then turns into the tumbling 3D view. Any input cancels the intro. With "reduce motion" enabled in the system settings, it stays on the flat view and does not tumble.
 - **Dolly-Zoom Isometric Illusion Snap (`I`)**: Smoothly collapses perspective foreshortening (`38° → Orthographic`) while slerping the cube upright onto the $\langle 1, 1, 1 \rangle$ diagonal so the tumbling 3D pipe locks into the flat hexagonal flower right before your eyes.
 - **Single-Stroke Path Growth (`Space`)**: Animates (at constant speed along the real pipe length) or scrubs the continuous pipe from segment `1 / 18` to `18 / 18` to reveal how one unbroken path traverses all six cube faces.
+- **"Ideas in Motion" (`M`)**: A 24-second show after the SGI workstation demo of that name. A lamp lights a page on a desk, a solid emblem breaks through the one printed on it and turns while the lamp circles it, and the desk fades until only the emblem and the words are left. `Space` pauses, `Esc` leaves. With "reduce motion" enabled, it is shown as a series of stills.
 - **4 TSL Node Materials (`1`–`4`)**:
   1. **Indigo² Alloy** — Iridescent violet-teal anodized metallic shader with a traveling single-stroke TSL light pulse.
   2. **1993 Mirror Chrome** — Pure mirror environment reflection paying homage to classic IRIS GL / OpenGL workstation demos. **The default**, lit by the "Neutral Softbox" environment map. Chrome and the other materials each remember their own map, so switching materials switches the map too.
@@ -55,6 +56,7 @@ Then open <http://localhost:8000/> in Chrome, Edge, Firefox, or Safari.
 | `I` | Snap to `(1, 1, 1)` Orthographic Isometric Flower Illusion |
 | `R` | Toggle 3-axis workstation tumbling (or resume 3D perspective from isometric lock) |
 | `Space` | Play / pause single-stroke growth (`Segment 1 → 18`) |
+| `M` | Play / leave "Ideas in Motion" (`Space` pauses, `Esc` leaves) |
 | `E` | Cycle procedural reflection environment maps |
 | `A` | Toggle Red/Cyan stereo Anaglyph 3D mode |
 | `G` | Toggle bounding ghost cube, 18-corner skeleton, and `(1, 1, 1)` optical axis |
@@ -65,5 +67,6 @@ Then open <http://localhost:8000/> in Chrome, Edge, Firefox, or Safari.
 ## References & Trademark Notice
 
 - Geometric inspiration: Scott Kim's 1982 3D Cube design and [Martin Steen's OpenGL SGI Logo Demo](https://www.martin-steen.de/sgi/cube.html).
+- "Ideas in Motion" is a new staging of an SGI demo from about 1988, credited to Thant Tessman; the original runs at [sgi-demos](https://sgi-demos.org/sgi-demos/demos/ideas/web/). It follows the original's story, but the models, lighting, camera work and code are made for this page. None of the original source or data is included. The lettering is [Tangerine](https://fontsource.org/fonts/tangerine) by Toshi Omagari (SIL Open Font License), loaded from jsDelivr.
 - **Trademark disclaimer:** *SGI and the SGI cube logo are trademarks / historical marks of Silicon Graphics, Inc. / Hewlett Packard Enterprise. This repository is an independent educational computer-graphics and 3D geometry demonstration; all meshes and textures are generated procedurally from mathematical equations.*
 - Source code in this repository is released under the [MIT License](LICENSE).

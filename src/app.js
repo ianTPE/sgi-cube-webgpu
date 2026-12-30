@@ -11,6 +11,7 @@ import {
   createBackdropNode,
   createTSLMaterialSuite,
 } from "./materials.js";
+import { SHOW_SECONDS, SHOW_STILLS, createIdeasShow } from "./ideas.js";
 
 const I18N = {
   zh: {
@@ -21,6 +22,12 @@ const I18N = {
     freeBtn: "↻ 轉成 3D (R)",
     pauseBtn: "⏸ 暫停翻轉 (R)",
     spinBtn: "▶ 繼續翻轉 (R)",
+    ideasBtn: "▶ Ideas in Motion (M)",
+    showPause: "⏸ 暫停 (Space)",
+    showResume: "▶ 繼續 (Space)",
+    showReplay: "↺ 再播一次 (Space)",
+    showExit: "✕ 離開 (Esc)",
+    showCredit: "重新演繹 SGI 工作站示範程式〈Ideas in Motion〉（約 1988 年，Thant Tessman）；場景與程式全部重新製作。",
     projSection: "視角與投影 (Projection)",
     projPersp: "透視 3D",
     projOrtho: "正交等角",
@@ -52,7 +59,7 @@ const I18N = {
     viewFree: "3D 自由視角 — 拖曳旋轉、滾輪縮放，按 [I] 瞬間卡入平面六角花瓣",
     viewFreeTouch: "3D 自由視角 — 單指旋轉、雙指縮放，點下方按鈕即可卡入平面六角花瓣",
     faces: ["+X 面", "-Y 面", "+Z 面", "-X 面", "+Y 面", "-Z 面"],
-    keysHint: "[I] 等角錯覺  [Space] 一筆畫  [R] 翻轉  [E] 環境光  [A] 紅藍 3D  [G] 幾何骨架",
+    keysHint: "[I] 等角錯覺  [Space] 一筆畫  [M] 動畫  [R] 翻轉  [E] 環境光  [A] 紅藍 3D  [G] 幾何骨架",
     trademark:
       "SGI 與 SGI 方塊標誌為 Silicon Graphics / Hewlett Packard Enterprise 之商標。本專案為獨立之電腦圖學與數學幾何教育展示（程序化生成幾何，MIT 授權）。",
   },
@@ -64,6 +71,12 @@ const I18N = {
     freeBtn: "↻ Turn into 3D (R)",
     pauseBtn: "⏸ Pause Tumbling (R)",
     spinBtn: "▶ Resume Tumbling (R)",
+    ideasBtn: "▶ Ideas in Motion (M)",
+    showPause: "⏸ Pause (Space)",
+    showResume: "▶ Resume (Space)",
+    showReplay: "↺ Play Again (Space)",
+    showExit: "✕ Exit (Esc)",
+    showCredit: "A new staging of “Ideas in Motion”, an SGI workstation demo (c. 1988, Thant Tessman). Scene and code made from scratch.",
     projSection: "Camera & Projection",
     projPersp: "Perspective 3D",
     projOrtho: "Orthographic",
@@ -95,7 +108,7 @@ const I18N = {
     viewFree: "3D Free Orbit — drag to orbit, scroll to zoom, press [I] to snap into the hexagonal flower",
     viewFreeTouch: "3D Free Orbit — drag to orbit, pinch to zoom, tap the button below to snap into the hexagonal flower",
     faces: FACE_LABELS,
-    keysHint: "[I] Isometric  [Space] Trace 1→18  [R] Rotate  [E] Env Map  [A] Anaglyph  [G] Guides",
+    keysHint: "[I] Isometric  [Space] Trace 1→18  [M] Motion  [R] Rotate  [E] Env Map  [A] Anaglyph  [G] Guides",
     trademark:
       "SGI and the SGI cube logo are trademarks of Silicon Graphics / Hewlett Packard Enterprise. Independent educational 3D geometry & WebGPU demo (procedural math, MIT License).",
   },
@@ -107,9 +120,12 @@ const BASE_VIEW_HEIGHT = 4.65;
 const ISO_DIR = new THREE.Vector3(1, 1, 1).normalize();
 const INTRO_HOLD_MS = 2000;
 const DEFAULT_PULSE = 0.35;
+const STILL_SECONDS = 3;
+const SHOW_CONTROLS_MS = 2500;
 
 export async function initSGICubeApp() {
-  const canvas = document.getElementById("scene");
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("scene");
   const backendBadge = document.getElementById("backend-badge");
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -135,6 +151,8 @@ export async function initSGICubeApp() {
     drawProgress: 1.0,
     tracing: false,
     viewHeight: BASE_VIEW_HEIGHT,
+    show: null, // "Ideas in Motion": null | "playing" | "paused" | "ended"
+    showTime: 0,
   };
 
   // 1. Initialize Three.js WebGPURenderer (auto falls back to WebGL 2 if WebGPU is unavailable)
@@ -491,6 +509,65 @@ export async function initSGICubeApp() {
     }
   };
 
+  // 7. "Ideas in Motion" show: its own scene and camera, built the first time it is played
+  let ideas = null;
+  let showControlsTimer = 0;
+
+  const showIsStills = () => reducedMotion.matches;
+  const showLength = () => (showIsStills() ? SHOW_STILLS.length * STILL_SECONDS : SHOW_SECONDS);
+
+  // The buttons step aside while the show plays; any pointer or key brings them back
+  const revealShowControls = () => {
+    document.body.dataset.showIdle = "false";
+    clearTimeout(showControlsTimer);
+    if (state.show === "playing") {
+      showControlsTimer = setTimeout(() => {
+        document.body.dataset.showIdle = "true";
+      }, SHOW_CONTROLS_MS);
+    }
+  };
+
+  const setShow = (next) => {
+    state.show = next;
+    controls.enabled = next === null;
+    document.body.dataset.show = next ?? "off";
+    revealShowControls();
+    syncUIState();
+  };
+
+  const startShow = () => {
+    cancelIntro();
+    ideas ??= createIdeasShow(renderer, envs[envIndexOf("studio")].texture);
+    state.showTime = 0;
+    const fromButton = document.activeElement === $("btn-ideas");
+    setShow("playing");
+    if (fromButton) $("btn-show-play").focus();
+  };
+
+  const exitShow = () => {
+    const fromButton = $("show-actions").contains(document.activeElement);
+    setShow(null);
+    if (fromButton) $("btn-ideas").focus();
+  };
+
+  const toggleShowPlayback = () => {
+    if (state.show === "ended") state.showTime = 0;
+    setShow(state.show === "playing" ? "paused" : "playing");
+  };
+
+  const renderShow = (dt) => {
+    if (state.show === "playing") {
+      state.showTime = Math.min(showLength(), state.showTime + dt);
+      if (state.showTime >= showLength()) setShow("ended");
+    }
+    const still = Math.min(SHOW_STILLS.length - 1, Math.floor(state.showTime / STILL_SECONDS));
+    ideas.seek(
+      showIsStills() ? SHOW_STILLS[still] : state.showTime,
+      window.innerWidth / Math.max(1, window.innerHeight)
+    );
+    renderer.render(ideas.scene, ideas.camera);
+  };
+
   const renderScene = () => {
     if (state.anaglyph) {
       try {
@@ -529,9 +606,7 @@ export async function initSGICubeApp() {
     renderer.render(scene, activeCamera);
   };
 
-  // 7. UI Wiring & Bilingual Readouts
-  const $ = (id) => document.getElementById(id);
-
+  // 8. UI Wiring & Bilingual Readouts
   const updateStrokeReadout = () => {
     const dict = I18N[state.lang];
     const slider = $("slider-stroke");
@@ -548,7 +623,7 @@ export async function initSGICubeApp() {
 
   const syncUIState = () => {
     const dict = I18N[state.lang];
-    const keyed = (text) => (touchOnly.matches ? text.replace(/ \([A-Z]\)$/, "") : text);
+    const keyed = (text) => (touchOnly.matches ? text.replace(/ \((?:[A-Z]|Space|Esc)\)$/, "") : text);
 
     document.documentElement.lang = state.lang === "zh" ? "zh-Hant" : "en";
     $("ui-kicker").textContent = dict.kicker;
@@ -564,6 +639,12 @@ export async function initSGICubeApp() {
           ? dict.pauseBtn
           : dict.spinBtn
     );
+
+    $("btn-ideas").textContent = keyed(dict.ideasBtn);
+    $("btn-show-play").textContent = keyed(
+      { playing: dict.showPause, ended: dict.showReplay }[state.show] ?? dict.showResume
+    );
+    $("btn-show-exit").textContent = keyed(dict.showExit);
 
     $("sec-proj").textContent = dict.projSection;
     $("btn-persp").textContent = dict.projPersp;
@@ -629,12 +710,22 @@ export async function initSGICubeApp() {
         : dict.viewFree;
     $("view-status").dataset.locked = state.isometricAligned ? "true" : "false";
     $("keys-hint").textContent = dict.keysHint;
-    $("trademark-note").textContent = dict.trademark;
+    $("trademark-note").textContent = state.show ? dict.showCredit : dict.trademark;
   };
 
   // Event listeners
   $("btn-snap").addEventListener("click", () => snapToIsometricIllusion());
   $("btn-free").addEventListener("click", toggleTumbling);
+  $("btn-ideas").addEventListener("click", startShow);
+  $("btn-show-play").addEventListener("click", toggleShowPlayback);
+  $("btn-show-exit").addEventListener("click", exitShow);
+  // Touch reveals the buttons on click, not on contact: otherwise the same tap that brings a
+  // button back would also press it
+  for (const type of ["pointermove", "click", "keydown"]) {
+    window.addEventListener(type, (e) => {
+      if (state.show && !(type === "pointermove" && e.pointerType === "touch")) revealShowControls();
+    });
+  }
 
   $("btn-persp").addEventListener("click", () => {
     glide = null;
@@ -774,6 +865,20 @@ export async function initSGICubeApp() {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
     const k = e.key.toLowerCase();
+    if (state.show) {
+      if (k === "escape" || k === "m") {
+        e.preventDefault();
+        exitShow();
+        return;
+      }
+      // Space belongs to the show; the other shortcuts return to the cube and act there
+      if (/^[ireag1-4]$/.test(k)) exitShow();
+    } else if (k === "m") {
+      e.preventDefault();
+      startShow();
+      return;
+    }
+
     if (k === "i") {
       e.preventDefault();
       snapToIsometricIllusion();
@@ -797,7 +902,8 @@ export async function initSGICubeApp() {
       if (control && !focusedByPointer) return;
       e.preventDefault();
       control?.blur(); // or the browser also clicks the control when Space is released
-      toggleTrace();
+      if (state.show) toggleShowPlayback();
+      else toggleTrace();
     } else if (["1", "2", "3", "4"].includes(k)) {
       const keys = ["indigo", "chrome", "anatomy", "blueprint"];
       selectMaterial(keys[Number(k) - 1]);
@@ -828,7 +934,7 @@ export async function initSGICubeApp() {
 
   syncUIState();
 
-  // 8. Main Animation Loop
+  // 9. Main Animation Loop
   let prevTime = performance.now();
 
   const easeInOutCubic = (x) =>
@@ -837,6 +943,11 @@ export async function initSGICubeApp() {
   renderer.setAnimationLoop((now) => {
     const dt = Math.min(0.05, Math.max(0.0001, (now - prevTime) * 0.001));
     prevTime = now;
+
+    if (state.show) {
+      renderShow(dt);
+      return;
+    }
 
     if (introPending) {
       // dt is capped per frame, so the shader-compile stall on load doesn't eat the hold

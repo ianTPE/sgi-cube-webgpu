@@ -144,6 +144,22 @@ export function createBackdropNode() {
 }
 
 /**
+ * Output node that rolls off very bright reflections before the 4x MSAA resolve. Without it,
+ * one HDR sample on a silhouette outweighs the other three and the edge turns into white
+ * stair-steps.
+ */
+export const softLimitOutput = Fn(() => {
+  const knee = 0.6;
+  const ceiling = 1.15;
+  const peak = max(max(output.r, output.g), max(output.b, 1e-4));
+  const rolled = float(knee).add(
+    float(ceiling - knee).mul(float(1.0).sub(exp(peak.sub(knee).negate().div(ceiling - knee))))
+  );
+  const scale = peak.greaterThan(knee).select(rolled.div(peak), float(1.0));
+  return vec4(output.rgb.mul(scale), output.a);
+});
+
+/**
  * Creates 4 TSL (Three.js Shading Language) Node Materials:
  *  - indigo: SGI Indigo2 / Octane iridescent anodized alloy with subtle single-stroke TSL pulse
  *  - chrome: Mirror chrome environment reflection (Martin Steen 1990s demo homage)
@@ -166,19 +182,6 @@ export function createTSLMaterialSuite() {
     const ndv = saturate(dot(normalView, positionViewDirection));
     return max(tail, lead).mul(mix(float(0.25), float(1.0), ndv.mul(ndv))).mul(uPulse);
   });
-
-  // Rolls off very bright reflections before the 4x MSAA resolve. Without it, one HDR sample
-  // on a silhouette outweighs the other three and the edge turns into white stair-steps.
-  const softLimitOutput = Fn(() => {
-    const knee = 0.6;
-    const ceiling = 1.15;
-    const peak = max(max(output.r, output.g), max(output.b, 1e-4));
-    const rolled = float(knee).add(
-      float(ceiling - knee).mul(float(1.0).sub(exp(peak.sub(knee).negate().div(ceiling - knee))))
-    );
-    const scale = peak.greaterThan(knee).select(rolled.div(peak), float(1.0));
-    return vec4(output.rgb.mul(scale), output.a);
-  })();
 
   // 1. SGI Indigo2 / Crimson Iridescent Metallic
   const fresnelNode = Fn(() => {
@@ -292,7 +295,7 @@ export function createTSLMaterialSuite() {
     anatomy: anatomyMat,
     blueprint: blueprintMat,
   };
-  for (const mat of Object.values(materials)) mat.outputNode = softLimitOutput;
+  for (const mat of Object.values(materials)) mat.outputNode = softLimitOutput();
 
   return { uPulse, materials };
 }
