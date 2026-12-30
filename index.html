@@ -380,7 +380,7 @@
     }
 
     /* The footer wraps to two rows here, so lift the actions above it */
-    @media (min-width: 721px) and (max-width: 1360px) {
+    @media (min-width: 721px) and (max-width: 1420px) {
       nav.quick-actions { bottom: 88px; }
       aside#control-panel {
         max-height: calc(100vh - 160px);
@@ -480,10 +480,10 @@
 
         <div>
           <div class="row-between">
-            <span id="lbl-pulse">TSL Pulse</span>
-            <span id="val-pulse" class="mono-val">0.00</span>
+            <span id="lbl-bolt">Lightning (L)</span>
+            <span id="val-bolt" class="mono-val">0.00</span>
           </div>
-          <input id="slider-pulse" type="range" min="0" max="1" step="0.02" value="0">
+          <input id="slider-bolt" type="range" min="0" max="1" step="0.02" value="0">
         </div>
 
         <button id="btn-reset-geo" class="mini-btn" type="button">Reset Classic (B:A:r = 6:4:1)</button>

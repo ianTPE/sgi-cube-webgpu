@@ -24,6 +24,7 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
+import { createLightning } from "./lightning.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 /**
@@ -172,21 +173,7 @@ export const softLimitOutput = Fn(() => {
  *  - blueprint: Translucent IRIS workstation holographic Fresnel glass
  */
 export function createTSLMaterialSuite() {
-  const uPulse = uniform(0); // strength of the traveling light below; off until the slider is raised
-
-  // Shared TSL single-stroke traveling light wave along uv.x (0..1 around all 18 segments)
-  const strokeWave = Fn(() => {
-    const arcU = uv().x;
-    const head = fract(time.mul(0.14));
-    // Distance behind the moving head, wrapped around the closed loop (0 = at the head)
-    const behind = fract(head.sub(arcU).add(1.0));
-    const tail = pow(float(1.0).sub(smoothstep(0.0, 0.2, behind)), 1.6);
-    // Short ramp just ahead of the head, so the leading edge is soft as well
-    const lead = smoothstep(0.982, 1.0, behind);
-    // Fade toward the silhouette so the glow keeps the pipe looking round
-    const ndv = saturate(dot(normalView, positionViewDirection));
-    return max(tail, lead).mul(mix(float(0.25), float(1.0), ndv.mul(ndv))).mul(uPulse);
-  });
+  const lightning = createLightning();
 
   // 1. SGI Indigo2 / Crimson Iridescent Metallic
   const fresnelNode = Fn(() => {
@@ -212,10 +199,7 @@ export function createTSLMaterialSuite() {
     return mix(base, rimCol, smoothstep(0.5, 0.98, f));
   })();
 
-  indigoMat.emissiveNode = Fn(() => {
-    const wave = strokeWave();
-    return vec3(0.14, 0.72, 0.82).mul(wave.mul(0.55));
-  })();
+  indigoMat.emissiveNode = lightning.glow();
 
   // 2. Pure Mirror Chrome (1993 OpenGL Demo Homage, default)
   const chromeMat = new THREE.MeshPhysicalNodeMaterial({
@@ -229,10 +213,7 @@ export function createTSLMaterialSuite() {
     const f = fresnelNode();
     return mix(color(0xd8e2ec), color(0xffffff), f);
   })();
-  chromeMat.emissiveNode = Fn(() => {
-    const wave = strokeWave();
-    return vec3(0.35, 0.65, 0.95).mul(wave.mul(0.22));
-  })();
+  chromeMat.emissiveNode = lightning.glow();
 
   // 3. 6-Face / 18-Segment Topological Anatomy Shader (TSL)
   // Colors each of the 6 cube-face U-turn motifs (3 segments each) distinctly,
@@ -260,10 +241,7 @@ export function createTSLMaterialSuite() {
     return mix(vec3(0.08, 0.1, 0.14), pal, float(0.35).add(tick.mul(0.65)));
   })();
 
-  anatomyMat.emissiveNode = Fn(() => {
-    const wave = strokeWave();
-    return vec3(0.95, 0.98, 1.0).mul(wave.mul(0.45));
-  })();
+  anatomyMat.emissiveNode = lightning.glow();
 
   // 4. IRIS Workstation Holographic Blueprint (X-Ray Fresnel)
   const blueprintMat = new THREE.MeshPhysicalNodeMaterial({
@@ -283,10 +261,9 @@ export function createTSLMaterialSuite() {
   blueprintMat.emissiveNode = Fn(() => {
     const f = fresnelNode();
     const grid = smoothstep(0.92, 1.0, cos(attribute("aSegment", "vec2").x.mul(Math.PI * 2.0)));
-    const wave = strokeWave();
     return vec3(0.12, 0.78, 0.88)
       .mul(f.mul(0.75).add(grid.mul(0.35)))
-      .add(vec3(0.65, 0.45, 1.0).mul(wave.mul(0.8)));
+      .add(lightning.glow());
   })();
 
   blueprintMat.opacityNode = Fn(() => {
@@ -302,5 +279,5 @@ export function createTSLMaterialSuite() {
   };
   for (const mat of Object.values(materials)) mat.outputNode = softLimitOutput();
 
-  return { uPulse, materials };
+  return { lightning, materials };
 }

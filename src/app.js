@@ -47,7 +47,7 @@ const I18N = {
     profChamfer: "導角方管",
     radiusLabel: "管徑 (r/B)",
     insetLabel: "內縮比 (A/B)",
-    pulseLabel: "TSL 光脈衝",
+    boltLabel: "閃電 (L)",
     resetGeo: "重置經典比例 (B:A:r = 6:4:1)",
     togglesSection: "經典展示開關",
     togRotate: "三軸自動翻轉 (R)",
@@ -59,7 +59,7 @@ const I18N = {
     viewFree: "3D 自由視角 — 拖曳旋轉、滾輪縮放，按 [I] 瞬間卡入平面六角花瓣",
     viewFreeTouch: "3D 自由視角 — 單指旋轉、雙指縮放，點下方按鈕即可卡入平面六角花瓣",
     faces: ["+X 面", "-Y 面", "+Z 面", "-X 面", "+Y 面", "-Z 面"],
-    keysHint: "[I] 等角錯覺  [Space] 一筆畫  [M] 動畫  [R] 翻轉  [E] 環境光  [A] 紅藍 3D  [G] 幾何骨架",
+    keysHint: "[I] 等角錯覺  [Space] 一筆畫  [M] 動畫  [R] 翻轉  [E] 環境光  [L] 閃電  [A] 紅藍 3D  [G] 幾何骨架",
     trademark:
       "SGI 與 SGI 方塊標誌為 Silicon Graphics / Hewlett Packard Enterprise 之商標。本專案為獨立之電腦圖學與數學幾何教育展示（程序化生成幾何，MIT 授權）。",
   },
@@ -96,7 +96,7 @@ const I18N = {
     profChamfer: "Chamfered Beam",
     radiusLabel: "Tube Radius (r/B)",
     insetLabel: "Inset Ratio (A/B)",
-    pulseLabel: "TSL Pulse",
+    boltLabel: "Lightning (L)",
     resetGeo: "Reset Classic (B:A:r = 6:4:1)",
     togglesSection: "Workstation Demo Modes",
     togRotate: "3-Axis Tumbling (R)",
@@ -108,7 +108,7 @@ const I18N = {
     viewFree: "3D Free Orbit — drag to orbit, scroll to zoom, press [I] to snap into the hexagonal flower",
     viewFreeTouch: "3D Free Orbit — drag to orbit, pinch to zoom, tap the button below to snap into the hexagonal flower",
     faces: FACE_LABELS,
-    keysHint: "[I] Isometric  [Space] Trace 1→18  [M] Motion  [R] Rotate  [E] Env Map  [A] Anaglyph  [G] Guides",
+    keysHint: "[I] Isometric  [Space] Trace 1→18  [M] Motion  [R] Rotate  [E] Env Map  [L] Lightning  [A] Anaglyph  [G] Guides",
     trademark:
       "SGI and the SGI cube logo are trademarks of Silicon Graphics / Hewlett Packard Enterprise. Independent educational 3D geometry & WebGPU demo (procedural math, MIT License).",
   },
@@ -119,6 +119,7 @@ const MIN_DOLLY_FOV = 1.25;
 const BASE_VIEW_HEIGHT = 4.65;
 const ISO_DIR = new THREE.Vector3(1, 1, 1).normalize();
 const INTRO_HOLD_MS = 2000;
+const DEFAULT_LIGHTNING = 0.7;
 const STILL_SECONDS = 3;
 const SHOW_CONTROLS_MS = 2500;
 
@@ -248,7 +249,7 @@ export async function initSGICubeApp() {
   const cubeGroup = new THREE.Group();
   scene.add(cubeGroup);
 
-  const { uPulse, materials } = createTSLMaterialSuite();
+  const { lightning, materials } = createTSLMaterialSuite();
 
   let tubeBuild = buildSGITubeGeometry({
     outerSize: state.outerSize,
@@ -260,7 +261,8 @@ export async function initSGICubeApp() {
   });
 
   const cubeMesh = new THREE.Mesh(tubeBuild.geometry, materials[state.materialKey]);
-  cubeGroup.add(cubeMesh);
+  lightning.setPipe(tubeBuild.geometry, state.tubeRadius);
+  cubeGroup.add(cubeMesh, ...lightning.meshes);
 
   // Glowing tip orb shown during partial single-stroke trace (progress < 1)
   const tipOrb = new THREE.Mesh(
@@ -288,6 +290,7 @@ export async function initSGICubeApp() {
     });
     cubeMesh.geometry.dispose();
     cubeMesh.geometry = next.geometry;
+    lightning.setPipe(next.geometry, state.tubeRadius);
     tubeBuild = next;
 
     if (!next.isClosed) {
@@ -682,9 +685,9 @@ export async function initSGICubeApp() {
     $("val-inset").textContent = state.insetRatio.toFixed(3);
     $("slider-inset").value = String(state.insetRatio);
 
-    $("lbl-pulse").textContent = dict.pulseLabel;
-    $("val-pulse").textContent = Number(uPulse.value).toFixed(2);
-    $("slider-pulse").value = String(uPulse.value);
+    $("lbl-bolt").textContent = keyed(dict.boltLabel);
+    $("val-bolt").textContent = lightning.strength.value.toFixed(2);
+    $("slider-bolt").value = String(lightning.strength.value);
 
     $("btn-reset-geo").textContent = dict.resetGeo;
 
@@ -805,10 +808,12 @@ export async function initSGICubeApp() {
     syncUIState();
   });
 
-  $("slider-pulse").addEventListener("input", (e) => {
-    uPulse.value = Number(e.target.value);
+  const setLightning = (strength) => {
+    lightning.setStrength(strength);
     syncUIState();
-  });
+  };
+  const toggleLightning = () => setLightning(lightning.strength.value > 0 ? 0 : DEFAULT_LIGHTNING);
+  $("slider-bolt").addEventListener("input", (e) => setLightning(Number(e.target.value)));
 
   $("btn-reset-geo").addEventListener("click", () => {
     state.tubeRadius = 1 / 6;
@@ -817,9 +822,8 @@ export async function initSGICubeApp() {
     state.profile = "round";
     state.drawProgress = 1.0;
     state.tracing = false;
-    uPulse.value = 0;
     rebuildGeometry(true);
-    syncUIState();
+    setLightning(0);
   });
 
   $("chk-rotate").addEventListener("change", (e) => {
@@ -870,7 +874,7 @@ export async function initSGICubeApp() {
         return;
       }
       // Space belongs to the show; the other shortcuts return to the cube and act there
-      if (/^[ireag1-4]$/.test(k)) exitShow();
+      if (/^[ireagl1-4]$/.test(k)) exitShow();
     } else if (k === "m") {
       e.preventDefault();
       startShow();
@@ -895,6 +899,9 @@ export async function initSGICubeApp() {
       state.showGuides = !state.showGuides;
       guidesGroup.visible = state.showGuides;
       syncUIState();
+    } else if (k === "l") {
+      e.preventDefault();
+      toggleLightning();
     } else if (e.code === "Space") {
       const control = document.activeElement?.closest("button, input");
       if (control && !focusedByPointer) return;
@@ -925,7 +932,6 @@ export async function initSGICubeApp() {
     if (!e.matches) return;
     cancelIntro();
     state.autoRotate = false;
-    uPulse.value = 0;
     syncUIState();
   });
   touchOnly.addEventListener("change", () => syncUIState());
@@ -1008,6 +1014,8 @@ export async function initSGICubeApp() {
       controls.update();
     }
 
+    if (!reducedMotion.matches) lightning.clock.value += dt;
+
     // Single-stroke 1->18 growth animation
     if (state.tracing) {
       state.drawProgress += dt * 0.18;
@@ -1031,5 +1039,6 @@ export async function initSGICubeApp() {
     snapToIsometricIllusion,
     resumeFree3D,
     rebuildGeometry,
+    lightning,
   };
 }
