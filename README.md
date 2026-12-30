@@ -28,12 +28,12 @@ At first glance, the classic emblem looks like a flat 2D optical illusion — a 
 - **Single-Stroke Path Growth (`Space`)**: Animates (at constant speed along the real pipe length) or scrubs the continuous pipe from segment `1 / 18` to `18 / 18` to reveal how one unbroken path traverses all six cube faces.
 - **"Ideas in Motion" (`M`)**: A 24-second show after the SGI workstation demo of that name. A lamp lights a page on a desk, a solid emblem breaks through the one printed on it and turns while the lamp circles it, and the desk fades until only the emblem and the words are left. `Space` pauses, `Esc` leaves. With "reduce motion" enabled, it is shown as a series of stills.
 - **4 TSL Node Materials (`1`–`4`)**:
-  1. **Indigo² Alloy** — Iridescent violet-teal anodized metallic shader with a traveling single-stroke TSL light pulse.
+  1. **Indigo² Alloy** — Iridescent violet-teal anodized metallic shader.
   2. **1993 Mirror Chrome** — Pure mirror environment reflection paying homage to classic IRIS GL / OpenGL workstation demos. **The default**, lit by the "Neutral Softbox" environment map. Chrome and the other materials each remember their own map, so switching materials switches the map too.
   3. **6-Face Topology** — Colors each of the 6 three-segment face motifs distinctly with segment boundary ticks.
   4. **IRIS X-Ray Glass** — Double-sided holographic Fresnel shader revealing overlapping front and back tubes.
 - **Workstation Demo Homage Controls**: Switchable procedural PMREM environment maps (`E`), Red/Cyan stereo **Anaglyph 3D** post-processing via TSL `AnaglyphPassNode` (`A`), 3-axis workstation tumbling (`R`), and 18-corner skeleton + $\langle 1, 1, 1 \rangle$ axis guides (`G`).
-- **Live CAD Parameter Sliders**: Adjust tube radius ($r/B$), inset ratio ($A/B$), and round vs. chamfered-beam cross-sections in real time.
+- **Live CAD Parameter Sliders**: Adjust tube radius ($r/B$), inset ratio ($A/B$), and round vs. chamfered-beam cross-sections in real time. **TSL Pulse** adds a light that travels along the single stroke; it is off by default.
 
 ---
 

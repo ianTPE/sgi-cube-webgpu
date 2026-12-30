@@ -119,7 +119,6 @@ const MIN_DOLLY_FOV = 1.25;
 const BASE_VIEW_HEIGHT = 4.65;
 const ISO_DIR = new THREE.Vector3(1, 1, 1).normalize();
 const INTRO_HOLD_MS = 2000;
-const DEFAULT_PULSE = 0.35;
 const STILL_SECONDS = 3;
 const SHOW_CONTROLS_MS = 2500;
 
@@ -250,7 +249,6 @@ export async function initSGICubeApp() {
   scene.add(cubeGroup);
 
   const { uPulse, materials } = createTSLMaterialSuite();
-  uPulse.value = reducedMotion.matches ? 0 : DEFAULT_PULSE;
 
   let tubeBuild = buildSGITubeGeometry({
     outerSize: state.outerSize,
@@ -819,7 +817,7 @@ export async function initSGICubeApp() {
     state.profile = "round";
     state.drawProgress = 1.0;
     state.tracing = false;
-    uPulse.value = DEFAULT_PULSE;
+    uPulse.value = 0;
     rebuildGeometry(true);
     syncUIState();
   });

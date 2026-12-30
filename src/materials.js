@@ -82,6 +82,11 @@ export function buildEnvironmentLibrary(renderer) {
 
   // 0: Clean Neutral Studio Softbox
   const roomScene = new RoomEnvironment();
+  // Dim the walls but not the softboxes: with three's default white walls, mirror chrome reflects
+  // white from every side and its highlights disappear
+  roomScene.traverse((obj) => {
+    if (obj.isPointLight) obj.intensity *= 0.42;
+  });
   const studioRT = pmrem.fromScene(roomScene, 0.035);
   roomScene.dispose();
 
@@ -161,13 +166,13 @@ export const softLimitOutput = Fn(() => {
 
 /**
  * Creates 4 TSL (Three.js Shading Language) Node Materials:
- *  - indigo: SGI Indigo2 / Octane iridescent anodized alloy with subtle single-stroke TSL pulse
+ *  - indigo: SGI Indigo2 / Octane iridescent anodized alloy
  *  - chrome: Mirror chrome environment reflection (Martin Steen 1990s demo homage)
  *  - anatomy: 6-Face / 18-Segment TSL topological shader showing each U-turn motif & joint
  *  - blueprint: Translucent IRIS workstation holographic Fresnel glass
  */
 export function createTSLMaterialSuite() {
-  const uPulse = uniform(0.35);
+  const uPulse = uniform(0); // strength of the traveling light below; off until the slider is raised
 
   // Shared TSL single-stroke traveling light wave along uv.x (0..1 around all 18 segments)
   const strokeWave = Fn(() => {
